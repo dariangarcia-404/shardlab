@@ -1,0 +1,268 @@
+"""Train a small GPT under DDP / ZeRO-1 / FSDP and record what each rank allocates.
+
+Launch with torchrun, e.g.::
+
+    torchrun --nproc-per-node 4 -m shardlab.validation.train --strategy fsdp_full
+    torchrun --nproc-per-node 8 -m shardlab.validation.train --strategy fsdp_full \\
+        --backend nccl  # same script on GPUs
+
+Rank 0 writes ``<out>/<run>.json`` with per-rank tensor-byte measurements,
+the global loss curve and step times. ``shardlab.validation.report`` compares
+those measurements against :mod:`shardlab.model`.
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import os
+import platform
+import time
+from contextlib import nullcontext
+from pathlib import Path
+from typing import Any
+
+import torch
+import torch.distributed as dist
+from torch import nn
+
+from shardlab.configs import TransformerConfig
+from shardlab.dist import init_from_env
+from shardlab.nn.gpt import GPT, Block
+from shardlab.validation import measure
+from shardlab.zero.zero1 import Zero1Optimizer
+
+STRATEGIES = ["single", "ddp", "zero1", "fsdp_no_shard", "fsdp_grad_op", "fsdp_full",
+              "fsdp_hybrid"]
+
+
+class MarkovTokens:
+    """Synthetic, learnable token stream: an order-1 Markov chain with sparse transitions.
+
+    Each token has ``branching`` possible successors, so the achievable loss is
+    ``ln(branching)`` while the initial loss is about ``ln(vocab)``. Batches are a
+    pure function of (seed, step), so every strategy sees identical data.
+    """
+
+    def __init__(self, vocab: int, seed: int, branching: int = 4) -> None:
+        g = torch.Generator().manual_seed(seed)
+        self.vocab, self.branching, self.seed = vocab, branching, seed
+        self.table = torch.randint(0, vocab, (vocab, branching), generator=g)
+
+    def batch(self, step: int, rows: int, seq_len: int) -> tuple[torch.Tensor, torch.Tensor]:
+        g = torch.Generator().manual_seed(self.seed * 1_000_003 + step)
+        x = torch.empty(rows, seq_len + 1, dtype=torch.long)
+        x[:, 0] = torch.randint(0, self.vocab, (rows,), generator=g)
+        pick = torch.randint(0, self.branching, (rows, seq_len), generator=g)
+        for t in range(seq_len):
+            x[:, t + 1] = self.table[x[:, t], pick[:, t]]
+        return x[:, :-1], x[:, 1:]
+
+
+def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
+    p = argparse.ArgumentParser(description=__doc__,
+                                formatter_class=argparse.RawDescriptionHelpFormatter)
+    p.add_argument("--strategy", choices=STRATEGIES, required=True)
+    p.add_argument("--backend", choices=["gloo", "nccl"], default="gloo")
+    p.add_argument("--arch", choices=["gpt2", "llama"], default="gpt2")
+    p.add_argument("--layers", type=int, default=4)
+    p.add_argument("--hidden", type=int, default=256)
+    p.add_argument("--heads", type=int, default=8)
+    p.add_argument("--kv-heads", type=int, default=None)
+    p.add_argument("--ffn", type=int, default=None, help="default 4h (gpt2) / 8h/3 rounded (llama)")
+    p.add_argument("--vocab", type=int, default=512)
+    p.add_argument("--seq-len", type=int, default=128)
+    p.add_argument("--micro-batch", type=int, default=4, help="per rank")
+    p.add_argument("--ref-world", type=int, default=None,
+                   help="for --strategy single: emulate this many ranks' global batch")
+    p.add_argument("--shard-size", type=int, default=2,
+                   help="fsdp_hybrid: ranks per shard group (a 'node')")
+    p.add_argument("--steps", type=int, default=50)
+    p.add_argument("--measure-step", type=int, default=1)
+    p.add_argument("--lr", type=float, default=1e-3)
+    p.add_argument("--clip", type=float, default=1.0, help="0 disables clipping")
+    p.add_argument("--seed", type=int, default=0)
+    p.add_argument("--ckpt", action="store_true", help="activation checkpointing per block")
+    p.add_argument("--attn", choices=["eager", "sdpa"], default="eager")
+    p.add_argument("--precision", choices=["fp32", "bf16"], default="fp32",
+                   help="bf16 = FSDP MixedPrecision(param_dtype=bf16, reduce_dtype=fp32)")
+    p.add_argument("--threads", type=int, default=None, help="torch intra-op threads per rank")
+    p.add_argument("--out", default="results/raw")
+    p.add_argument("--name", default=None)
+    return p.parse_args(argv)
+
+
+def model_config(a: argparse.Namespace) -> TransformerConfig:
+    if a.ffn:
+        ffn = a.ffn
+    elif a.arch == "gpt2":
+        ffn = 4 * a.hidden
+    else:
+        ffn = 64 * round(8 * a.hidden / 3 / 64)
+    return TransformerConfig(name=f"validation-{a.arch}", arch=a.arch, n_layers=a.layers,
+                             hidden=a.hidden, n_heads=a.heads, vocab_size=a.vocab,
+                             ffn_hidden=ffn, n_kv_heads=a.kv_heads, max_seq_len=a.seq_len)
+
+
+def run_name(a: argparse.Namespace, world: int) -> str:
+    if a.name:
+        return str(a.name)
+    parts = [a.arch, a.strategy, f"w{a.ref_world or world}"]
+    if a.ckpt:
+        parts.append("ckpt")
+    if a.attn != "eager":
+        parts.append(a.attn)
+    if a.precision != "fp32":
+        parts.append(a.precision)
+    if a.backend != "gloo":
+        parts.append(a.backend)
+    return "-".join(parts)
+
+
+def wrap(model: nn.Module, a: argparse.Namespace, device: torch.device, world: int
+         ) -> tuple[nn.Module, Any]:
+    """Apply the parallelism strategy; return (model, optimizer)."""
+    opt_kw: dict[str, Any] = {"lr": a.lr, "betas": (0.9, 0.95), "weight_decay": 0.1,
+                              "foreach": False}
+    s = a.strategy
+    if s == "single":
+        return model, torch.optim.AdamW(model.parameters(), **opt_kw)
+    if s == "ddp":
+        from torch.nn.parallel import DistributedDataParallel as DDP
+
+        ddp = DDP(model, device_ids=[device] if device.type == "cuda" else None,
+                  gradient_as_bucket_view=True)
+        return ddp, torch.optim.AdamW(ddp.parameters(), **opt_kw)
+    if s == "zero1":
+        return model, Zero1Optimizer(model.parameters(), torch.optim.AdamW,
+                                     max_grad_norm=a.clip or None, **opt_kw)
+
+    from torch.distributed.fsdp import FullyShardedDataParallel as FSDP
+    from torch.distributed.fsdp import MixedPrecision, ShardingStrategy
+    from torch.distributed.fsdp.wrap import ModuleWrapPolicy
+
+    strategy = {
+        "fsdp_no_shard": ShardingStrategy.NO_SHARD,
+        "fsdp_grad_op": ShardingStrategy.SHARD_GRAD_OP,
+        "fsdp_full": ShardingStrategy.FULL_SHARD,
+        "fsdp_hybrid": ShardingStrategy.HYBRID_SHARD,
+    }[s]
+    kw: dict[str, Any] = {}
+    if s == "fsdp_hybrid":
+        from torch.distributed.device_mesh import init_device_mesh
+
+        if world % a.shard_size:
+            raise SystemExit(f"--shard-size {a.shard_size} must divide world size {world}")
+        kw["device_mesh"] = init_device_mesh(device.type, (world // a.shard_size, a.shard_size),
+                                             mesh_dim_names=("replicate", "shard"))
+    if a.precision == "bf16":
+        kw["mixed_precision"] = MixedPrecision(param_dtype=torch.bfloat16,
+                                               reduce_dtype=torch.float32,
+                                               buffer_dtype=torch.bfloat16)
+    fsdp = FSDP(model, sharding_strategy=strategy, auto_wrap_policy=ModuleWrapPolicy({Block}),
+                device_id=device, use_orig_params=False, limit_all_gathers=True, **kw)
+    return fsdp, torch.optim.AdamW(fsdp.parameters(), **opt_kw)
+
+
+def main(argv: list[str] | None = None) -> None:
+    a = parse_args(argv)
+    if a.threads:
+        torch.set_num_threads(a.threads)
+    rank, world, device = init_from_env(a.backend)
+    if a.strategy == "single" and world != 1:
+        raise SystemExit("--strategy single runs on one process")
+    if a.precision == "bf16" and not a.strategy.startswith("fsdp"):
+        raise SystemExit("--precision bf16 is implemented via FSDP MixedPrecision only")
+    cfg = model_config(a)
+    data_world = a.ref_world or world  # global batch = micro_batch * data_world
+    rows = a.micro_batch * (data_world if a.strategy == "single" else 1)
+
+    torch.manual_seed(a.seed)  # identical initialisation on every rank
+    model = GPT(cfg, attn_impl=a.attn, activation_checkpointing=a.ckpt).to(device)
+    n_params = sum(p.numel() for p in model.parameters())
+    model, opt = wrap(model, a, device, world)
+    model.train()
+    data = MarkovTokens(cfg.vocab_size, a.seed)
+    tracker = measure.SavedTensorTracker(model)
+
+    losses: list[float] = []
+    step_s: list[float] = []
+    meas: dict[str, Any] = {}
+    for step in range(a.steps):
+        x_all, y_all = data.batch(step, a.micro_batch * data_world, cfg.max_seq_len)
+        lo = 0 if a.strategy == "single" else rank * a.micro_batch
+        # contiguous copies: a view would pin the whole global batch's storage
+        x = x_all[lo:lo + rows].contiguous().to(device)
+        y = y_all[lo:lo + rows].contiguous().to(device)
+        if device.type == "cuda":
+            torch.cuda.synchronize()
+            torch.cuda.reset_peak_memory_stats()
+        t0 = time.perf_counter()
+        opt.zero_grad()
+        measuring = step == a.measure_step
+        with tracker.track() if measuring else nullcontext():
+            loss = model(x, y)
+        if measuring:
+            meas["activations"] = tracker.total_bytes
+            meas["activations_by_dtype"] = dict(tracker.by_dtype)
+            meas["unsharded_params_after_forward"] = measure.fsdp_unsharded_param_bytes(model)
+        loss.backward()
+        if a.strategy == "zero1":
+            opt.step()
+        else:
+            if a.clip:
+                if isinstance(model, nn.Module) and hasattr(model, "clip_grad_norm_"):
+                    model.clip_grad_norm_(a.clip)  # FSDP: norm over all shards
+                else:
+                    torch.nn.utils.clip_grad_norm_(model.parameters(), a.clip)
+            opt.step()
+        if device.type == "cuda":
+            torch.cuda.synchronize()
+        step_s.append(time.perf_counter() - t0)
+        if measuring:
+            meas["params"] = measure.param_bytes(model)
+            meas["grads"] = measure.grad_bytes(model)
+            meas["optimizer_states"] = (opt.state_bytes() if isinstance(opt, Zero1Optimizer)
+                                        else measure.optimizer_state_bytes(opt))
+            if device.type == "cuda":
+                meas["cuda_peak_allocated"] = torch.cuda.max_memory_allocated(device)
+        g = loss.detach().float().clone()
+        if world > 1:
+            dist.all_reduce(g)
+            g /= world
+        losses.append(g.item())
+
+    gathered: list[dict[str, Any]] = [meas]
+    if world > 1:
+        gathered = [None] * world  # type: ignore[list-item]
+        dist.all_gather_object(gathered, meas)
+    if rank == 0:
+        name = run_name(a, world)
+        out = Path(a.out)
+        out.mkdir(parents=True, exist_ok=True)
+        record = {
+            "name": name,
+            "args": vars(a),
+            "world_size": world,
+            "data_world": data_world,
+            "backend": a.backend,
+            "device": device.type,
+            "torch": torch.__version__,
+            "host": {"platform": platform.platform(), "machine": platform.machine(),
+                     "cpus": os.cpu_count()},
+            "model": cfg.__dict__ | {"n_params": n_params},
+            "ranks": gathered,
+            "losses": losses,
+            "step_seconds": step_s,
+        }
+        (out / f"{name}.json").write_text(json.dumps(record, indent=1))
+        print(f"[{name}] params={n_params:,} loss {losses[0]:.4f} -> {losses[-1]:.4f} "
+              f"| rank0 params={gathered[0]['params']:,}B grads={gathered[0]['grads']:,}B "
+              f"optim={gathered[0]['optimizer_states']:,}B acts={gathered[0]['activations']:,}B "
+              f"unsharded@fwd={gathered[0]['unsharded_params_after_forward']:,}B")
+    dist.barrier()
+    dist.destroy_process_group()
+
+
+if __name__ == "__main__":
+    main()
