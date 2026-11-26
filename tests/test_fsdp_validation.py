@@ -1,0 +1,51 @@
+"""End-to-end: run the validation training script under DDP/FSDP on 2 CPU ranks and
+check measured per-rank bytes against the model and losses against single-process."""
+
+import json
+from pathlib import Path
+
+import pytest
+
+from shardlab.validation import report, train
+from tests.conftest import run_distributed
+
+TINY = ["--layers", "2", "--hidden", "64", "--heads", "4", "--vocab", "128", "--seq-len", "32",
+        "--micro-batch", "2", "--steps", "4", "--threads", "1"]
+
+
+def _worker(rank: int, world: int, argv: list[str]) -> None:
+    train.main(argv)
+
+
+def _run(tmp: Path, strategy: str, world: int, *extra: str) -> dict:  # type: ignore[type-arg]
+    argv = ["--strategy", strategy, "--out", str(tmp), *TINY, *extra]
+    if strategy == "single":
+        argv += ["--ref-world", "2"]
+    run_distributed(_worker, world, argv)
+    name = train.run_name(train.parse_args(argv), world)
+    return json.loads((tmp / f"{name}.json").read_text())
+
+
+@pytest.fixture(scope="module")
+def single(tmp_path_factory: pytest.TempPathFactory) -> dict:  # type: ignore[type-arg]
+    return _run(tmp_path_factory.mktemp("single"), "single", 1)
+
+
+@pytest.mark.parametrize("strategy,extra", [
+    ("ddp", ()),
+    ("zero1", ()),
+    ("fsdp_grad_op", ()),
+    ("fsdp_full", ()),
+    ("fsdp_full", ("--ckpt",)),
+    ("fsdp_full", ("--arch", "llama", "--attn", "sdpa")),
+])
+def test_measured_bytes_match_model(tmp_path: Path, single: dict, strategy: str,  # type: ignore[type-arg]
+                                    extra: tuple[str, ...]) -> None:
+    rec = _run(tmp_path, strategy, 2, *extra)
+    cmp = report.compare(rec)
+    for q, v in cmp["quantities"].items():
+        # Only FSDP padding and the optimizer's scalar `step` tensors are unmodelled.
+        assert abs(v["rel_error"]) < 2e-3, (q, v)
+    if "--arch" not in extra:
+        diffs = [abs(a - b) for a, b in zip(rec["losses"], single["losses"], strict=True)]
+        assert max(diffs) < 1e-5, diffs
