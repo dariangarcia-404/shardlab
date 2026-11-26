@@ -143,6 +143,13 @@ def memory_breakdown(
             unsharded_params = unsharded_grads = 0.0
             detail["unsharded after forward"] = 0.0
 
+    if strategy.tp > 1:
+        # PyTorch's vocab-parallel embedding backward produces a replicated, full-vocabulary
+        # weight gradient (measured), re-sharded afterwards.
+        emb_grad = cfg.vocab_size * cfg.hidden * g
+        unsharded_grads += emb_grad
+        detail["tp embedding grad (replicated, transient)"] = emb_grad
+
     act = activation_memory(cfg, workload, precision, strategy)
     activations = act.peak
     dynamic = activations + unsharded_params + unsharded_grads

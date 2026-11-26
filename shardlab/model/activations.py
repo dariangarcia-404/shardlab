@@ -37,6 +37,16 @@ class ActivationEstimate:
         return self.stored + self.recompute + self.logits_transient
 
 
+def gathered_input_split(st: Strategy) -> int:
+    """Divisor of the saved input of a column-parallel GEMM (QKV, MLP-in, LM head).
+
+    Without SP that input is replicated (1). With SP it is all-gathered before the GEMM;
+    PyTorch's DTensor saves the gathered tensor (1), Megatron-LM saves the local shard
+    and gathers again in backward (t).
+    """
+    return st.tp if st.sequence_parallel and st.sp_regather else 1
+
+
 def layer_terms(cfg: TransformerConfig, w: Workload, prec: PrecisionPolicy, st: Strategy
                 ) -> dict[str, float]:
     """Bytes saved by one transformer layer, keyed by the tensor that is saved."""
@@ -48,10 +58,11 @@ def layer_terms(cfg: TransformerConfig, w: Workload, prec: PrecisionPolicy, st: 
     # Terms that live in the non-tensor-parallel region are replicated across TP
     # ranks unless sequence parallelism splits them along the sequence.
     rep = t if st.sequence_parallel else 1
+    gemm_in = gathered_input_split(st)
 
     terms: dict[str, float] = {}
     terms["norm1 input"] = sbh * act / rep
-    terms["qkv input (norm1 out)"] = sbh * act / rep
+    terms["qkv input (norm1 out)"] = sbh * act / gemm_in
     if w.attention == "eager":
         # Q, K, V at full head count (GQA heads are materialised before the matmul).
         terms["q, k, v"] = 3 * sbh * act / t
@@ -62,7 +73,7 @@ def layer_terms(cfg: TransformerConfig, w: Workload, prec: PrecisionPolicy, st: 
         terms["attention logsumexp"] = a * s * b * FP32 / t
     terms["out-proj input"] = sbh * act / t
     terms["norm2 input"] = sbh * act / rep
-    terms["mlp input (norm2 out)"] = sbh * act / rep
+    terms["mlp input (norm2 out)"] = sbh * act / gemm_in
     if cfg.arch == "gpt2":
         terms["gelu input + fc2 input"] = 2 * s * b * f * act / t
     else:
@@ -90,7 +101,7 @@ def head_terms(cfg: TransformerConfig, w: Workload, prec: PrecisionPolicy, st: S
         "token ids + targets": 2 * s * b * INT64,
         "final norm input": s * b * h * act / rep,
         "final norm statistics": stats_per_norm * s * b * FP32 / rep,
-        "lm-head input": s * b * h * act / rep,
+        "lm-head input": s * b * h * act / gathered_input_split(st),
         # Cross-entropy upcasts logits to fp32 and saves log-softmax output
         # (vocab-parallel under TP).
         "log-softmax output (fp32)": s * b * cfg.vocab_size * FP32 / t,

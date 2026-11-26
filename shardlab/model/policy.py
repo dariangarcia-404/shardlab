@@ -88,6 +88,12 @@ class Strategy:
     kind: StrategyKind = "ddp"
     tp: int = 1
     sequence_parallel: bool = False
+    #: Sequence parallelism only: keep the sequence-sharded input of each column-parallel
+    #: GEMM and all-gather it again in backward (Megatron-LM; Korthikanti et al.'s
+    #: ``(34 + 5as/h)/t``). PyTorch's ``parallelize_module`` (False) saves the all-gathered
+    #: input instead: two full ``s*b*h`` tensors per layer plus the LM-head input, and no
+    #: backward all-gather.
+    sp_regather: bool = False
     activation_checkpointing: bool = False
     #: FSDP units whose unsharded params can be live at once under ZeRO-3
     #: (the current unit plus one prefetched by BACKWARD_PRE / forward prefetch).

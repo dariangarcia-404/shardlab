@@ -5,9 +5,12 @@ performance notes: for a payload of ``S`` bytes over ``n`` ranks each rank
 sends ``S*(n-1)/n`` bytes for an all-gather or a reduce-scatter and
 ``2*S*(n-1)/n`` for an all-reduce (= reduce-scatter + all-gather).
 Volumes follow ZeRO (Rajbhandari et al., 2020, Section 7): DDP and ZeRO-1/2
-move 2*Psi elements per step, ZeRO-3 moves 3*Psi (1.5x). Tensor-parallel
-volume follows Megatron-LM (Narayanan et al., 2021): 2 all-reduces of the
-``s*b*h`` activation per layer in forward and 2 in backward.
+move 2*Psi elements per step, ZeRO-3 moves 3*Psi (1.5x) minus the root unit,
+which FSDP keeps gathered from forward into backward. Tensor-parallel volume
+follows Megatron-LM (Narayanan et al., 2021): 2 all-reduces of the ``s*b*h``
+activation per layer in forward and 2 in backward, plus the vocab-parallel
+embedding, LM head and loss. Every term was checked against the collectives
+issued by real runs (``shardlab.validation``; see ``docs/formulas.md``).
 """
 
 from __future__ import annotations
@@ -31,6 +34,7 @@ class Collective:
     payload_bytes: float  # logical size of the full tensor, per call
     calls: int  # per optimizer step
     group_size: int
+    what: str = ""
 
     @property
     def wire_bytes(self) -> float:
@@ -71,29 +75,80 @@ def comm_volume(cfg: TransformerConfig, w: Workload, prec: PrecisionPolicy, st: 
     add = cv.collectives.append
 
     if dp > 1:
-        if st.kind == "ddp":
-            add(Collective("all-reduce", "dp", gbytes, 1, dp))  # no_sync() while accumulating
+        if st.kind == "ddp":  # no_sync() while accumulating
+            add(Collective("all-reduce", "dp", gbytes, 1, dp, "gradients"))
         elif st.kind == "zero1":
-            add(Collective("reduce-scatter", "dp", gbytes, 1, dp))
-            add(Collective("all-gather", "dp", pbytes, 1, dp))
+            add(Collective("reduce-scatter", "dp", gbytes, 1, dp, "gradients"))
+            add(Collective("all-gather", "dp", pbytes, 1, dp, "updated parameters"))
         elif st.kind == "zero2":
-            add(Collective("all-gather", "dp", pbytes, G, dp))  # forward
-            add(Collective("reduce-scatter", "dp", gbytes, G, dp))
+            add(Collective("all-gather", "dp", pbytes, G, dp, "parameters, forward"))
+            add(Collective("reduce-scatter", "dp", gbytes, G, dp, "gradients"))
         else:
             grp = "dp-intra" if st.kind == "hybrid" else "dp"
-            add(Collective("all-gather", grp, pbytes, 2 * G, n))  # forward + backward
-            add(Collective("reduce-scatter", grp, gbytes, G, n))
+            add(Collective("all-gather", grp, pbytes, G, n, "parameters, forward"))
+            # The root unit is not resharded after forward, so backward gathers only the
+            # layers (measured: FSDP1 and FSDP2 with reshard_after_forward=None).
+            add(Collective("all-gather", grp, (psi - pc.root) * prec.param_bytes, G, n,
+                           "parameters, backward (all but the root unit)"))
+            add(Collective("reduce-scatter", grp, gbytes, G, n, "gradients"))
             replicas = dp // n
             if st.kind == "hybrid" and replicas > 1:
-                add(Collective("all-reduce", "dp-inter", gbytes / n, G, replicas))
+                add(Collective("all-reduce", "dp-inter", gbytes / n, G, replicas,
+                               "gradient shards across replicas"))
 
     if st.tp > 1:
-        act = w.seq_len * w.micro_batch * cfg.hidden * prec.activation_bytes
-        per_layer = 4 + (2 if st.activation_checkpointing else 0)  # recompute repeats fwd
-        # With sequence parallelism each all-reduce becomes an all-gather plus a
-        # reduce-scatter of the same total volume.
-        add(Collective("all-reduce", "tp", act, per_layer * cfg.n_layers * G, st.tp))
+        cv.collectives += tp_collectives(cfg, w, prec, st)
     return cv
+
+
+def tp_collectives(cfg: TransformerConfig, w: Workload, prec: PrecisionPolicy, st: Strategy
+                   ) -> list[Collective]:
+    """Tensor-(sequence-)parallel collectives per optimizer step, all within the TP group.
+
+    ``A = s*b*h`` activation bytes. Each layer has two TP regions (attention, MLP), each
+    entered by a column-parallel GEMM on a replicated input and left by a row-parallel
+    GEMM whose output partial sums are reduced:
+
+    * forward, per region: all-reduce of the output (SP: all-gather of the input,
+      reduce-scatter of the output); checkpointing replays these during backward;
+    * backward, per region: all-reduce of the input gradient (SP: all-gather of the
+      output gradient, reduce-scatter of the input gradient);
+    * vocab-parallel embedding: all-reduce in forward (SP: reduce-scatter, and an
+      all-gather of the gradient in backward; with learned absolute positions, added to
+      the full sequence, all-reduce then split, as Megatron-LM does);
+    * LM head: all-reduce of its input gradient (SP: all-gather of the input,
+      reduce-scatter of its gradient);
+    * vocab-parallel cross-entropy: three all-reduces of ``s*b`` fp32 values (max,
+      sum of exponentials, target logit);
+    * SP only: one all-reduce per norm weight (and bias) gradient, since each rank's is a
+      partial sum over its sequence shard;
+    * SP with ``sp_regather`` (Megatron-LM): the column-parallel GEMM inputs are gathered
+      again in backward for the weight gradients (+2 per layer, +1 for the LM head).
+    """
+    t, G, L = st.tp, w.grad_accum, cfg.n_layers
+    A = w.seq_len * w.micro_batch * cfg.hidden * prec.activation_bytes
+    fwd = 2 * L * (2 if st.activation_checkpointing else 1)
+    bwd = 2 * L
+    out: list[Collective] = []
+    if not st.sequence_parallel:
+        out.append(Collective("all-reduce", "tp", A, (fwd + bwd + 2) * G, t,
+                              "activations: layers, embedding output, LM-head input grad"))
+    else:
+        learned_pos = cfg.arch == "gpt2"  # positions are added before the sequence split
+        regather = (2 * L + 1) if st.sp_regather else 0
+        out.append(Collective("all-gather", "tp", A, (fwd + bwd + 2 + regather) * G, t,
+                              "activations: layers, LM-head input, embedding grad"))
+        out.append(Collective("reduce-scatter", "tp", A,
+                              (fwd + bwd + 1 + (0 if learned_pos else 1)) * G, t,
+                              "activations: layers, LM-head input grad, embedding output"))
+        if learned_pos:
+            out.append(Collective("all-reduce", "tp", A, G, t, "embedding output"))
+        tensors = 2 if cfg.arch == "gpt2" else 1  # LayerNorm weight + bias; RMSNorm weight
+        out.append(Collective("all-reduce", "tp", cfg.hidden * prec.grad_bytes,
+                              tensors * (2 * L + 1) * G, t, "norm weight gradients"))
+    out.append(Collective("all-reduce", "tp", w.seq_len * w.micro_batch * 4, 3 * G, t,
+                          "vocab-parallel cross-entropy statistics"))
+    return out
 
 
 def group_bandwidth(group: str, st: Strategy, topo: Topology, gpu: GPUSpec,

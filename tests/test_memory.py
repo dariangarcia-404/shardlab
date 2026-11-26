@@ -83,6 +83,7 @@ GPT_LIKE = TransformerConfig("k", "gpt2", 24, 2048, 16, 51200, 4 * 2048, max_seq
 
 
 def _korthikanti(cfg: TransformerConfig, s: int, b: int, t: int = 1, sp: bool = False) -> float:
+    # Sequence parallelism as in the paper (Megatron-LM): GEMM inputs are kept sharded.
     h, a = cfg.hidden, cfg.n_heads
     if sp:
         return s * b * h / t * (34 + 5 * a * s / h)
@@ -97,10 +98,24 @@ def _norm_stats(cfg: TransformerConfig, s: int, b: int, rep: int = 1) -> float:
 @pytest.mark.parametrize("t,sp", [(1, False), (2, False), (8, False), (8, True)])
 def test_per_layer_activations_match_paper(t: int, sp: bool) -> None:
     w = Workload(micro_batch=2, seq_len=2048, attention="eager", dropout=True)
-    act = activation_memory(GPT_LIKE, w, BF16, Strategy(tp=t, sequence_parallel=sp))
+    act = activation_memory(GPT_LIKE, w, BF16, Strategy(tp=t, sequence_parallel=sp,
+                                                        sp_regather=sp))
     s, b = w.seq_len, w.micro_batch
     expected = _korthikanti(GPT_LIKE, s, b, t, sp) + _norm_stats(GPT_LIKE, s, b, t if sp else 1)
     assert act.per_layer == pytest.approx(expected)
+
+
+def test_pytorch_sequence_parallel_saves_gathered_gemm_inputs() -> None:
+    # parallelize_module's SP saves the all-gathered QKV and MLP inputs (2 full sbh per
+    # layer, 2 bytes each) instead of the 2sbh/t the paper assumes; measured on gloo.
+    t, s, b, h = 8, 2048, 2, GPT_LIKE.hidden
+    w = Workload(micro_batch=b, seq_len=s, attention="eager", dropout=True)
+    torch_sp = activation_memory(GPT_LIKE, w, BF16, Strategy(tp=t, sequence_parallel=True))
+    paper_sp = activation_memory(GPT_LIKE, w, BF16, Strategy(tp=t, sequence_parallel=True,
+                                                             sp_regather=True))
+    assert torch_sp.per_layer - paper_sp.per_layer == pytest.approx(2 * s * b * h * 2 * (1 - 1 / t))
+    head = torch_sp.terms["lm-head input"] - paper_sp.terms["lm-head input"]
+    assert head == pytest.approx(s * b * h * 2 * (1 - 1 / t))
 
 
 def test_flash_attention_drops_quadratic_term() -> None:

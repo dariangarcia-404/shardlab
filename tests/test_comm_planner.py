@@ -30,11 +30,13 @@ def test_ddp_ring_allreduce_volume() -> None:
     assert vol("ddp").by_op()["all-reduce"] == pytest.approx(2 * 7 / 8 * PSI * 2)
 
 
-def test_zero1_and_zero2_match_ddp_zero3_is_1_5x() -> None:
+def test_zero1_and_zero2_match_ddp_zero3_is_1_5x_minus_root() -> None:
     ddp = vol("ddp").total
     assert vol("zero1").total == pytest.approx(ddp)
     assert vol("zero2").total == pytest.approx(ddp)
-    assert vol("zero3").total == pytest.approx(1.5 * ddp)
+    # ZeRO's 3*Psi, except that FSDP keeps the root unit gathered into backward.
+    root = count_params(CFG).root
+    assert vol("zero3").total == pytest.approx(1.5 * ddp - 7 / 8 * root * 2)
 
 
 def test_grad_accumulation_multiplies_fsdp_traffic_only() -> None:
@@ -49,11 +51,46 @@ def test_hybrid_adds_small_inter_node_allreduce() -> None:
     assert inter[0].payload_bytes == pytest.approx(PSI * 2 / 8)
 
 
+def _tp(sp: bool = False, regather: bool = False, ckpt: bool = False, cfg=CFG):  # type: ignore[no-untyped-def]
+    st = Strategy(kind="ddp", tp=8, sequence_parallel=sp, sp_regather=regather,
+                  activation_checkpointing=ckpt)
+    return comm_volume(cfg, W, BF16, st, Topology(8, 8))
+
+
 def test_tensor_parallel_traffic() -> None:
-    st = Strategy(kind="ddp", tp=8)
-    cv = comm_volume(CFG, W, BF16, st, Topology(8, 8))
     act = 2048 * 4096 * 2
-    assert cv.wire_bytes(group_prefix="tp") == pytest.approx(4 * CFG.n_layers * 2 * 7 / 8 * act)
+    loss = 3 * 2048 * 4 * 2 * 7 / 8  # vocab-parallel cross-entropy statistics
+    # 4 all-reduces per layer (Megatron-LM) + embedding output + LM-head input gradient.
+    expected = (4 * CFG.n_layers + 2) * 2 * 7 / 8 * act + loss
+    assert _tp().wire_bytes(group_prefix="tp") == pytest.approx(expected)
+    # Checkpointing replays the two forward all-reduces of every layer.
+    ck = _tp(ckpt=True).wire_bytes(group_prefix="tp")
+    assert ck - _tp().wire_bytes(group_prefix="tp") == pytest.approx(
+        2 * CFG.n_layers * 2 * 7 / 8 * act)
+
+
+def test_sequence_parallel_moves_the_same_activation_bytes() -> None:
+    act = 2048 * 4096 * 2
+    sp = _tp(sp=True)
+    # every all-reduce becomes an all-gather + reduce-scatter (half the wire bytes each) ...
+    assert sp.by_op()["all-gather"] == pytest.approx((4 * CFG.n_layers + 2) * 7 / 8 * act)
+    assert sp.by_op()["reduce-scatter"] == pytest.approx(sp.by_op()["all-gather"])
+    # ... plus one all-reduce per RMSNorm weight gradient, and the loss statistics.
+    norms = (2 * CFG.n_layers + 1) * CFG.hidden * 2 * 2 * 7 / 8
+    assert sp.by_op()["all-reduce"] == pytest.approx(norms + 3 * 2048 * 4 * 2 * 7 / 8)
+    # Megatron-style SP re-gathers the GEMM inputs in backward.
+    extra = _tp(sp=True, regather=True).by_op()["all-gather"] - sp.by_op()["all-gather"]
+    assert extra == pytest.approx((2 * CFG.n_layers + 1) * 7 / 8 * act)
+
+
+def test_sequence_parallel_with_learned_positions_all_reduces_the_embedding() -> None:
+    gpt = MODELS["gpt2-medium"]
+    act = 2048 * gpt.hidden * 2
+    sp = _tp(sp=True, cfg=gpt)
+    big = [c for c in sp.collectives if c.payload_bytes == act]
+    assert {(c.op, c.calls) for c in big} == {
+        ("all-gather", 4 * gpt.n_layers + 2), ("reduce-scatter", 4 * gpt.n_layers + 1),
+        ("all-reduce", 1)}
 
 
 def test_flops_6nd_rule() -> None:
