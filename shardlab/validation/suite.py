@@ -35,13 +35,39 @@ MEDIUM = ["--layers", "8", "--hidden", "512", "--heads", "8", "--vocab", "8192",
 # bf16 GEMMs have no fast path on many CPUs (~300x slower than fp32 on the
 # reference machine), so bf16 jobs only run long enough to measure memory.
 BF16 = ["--precision", "bf16", "--steps", "3"]
+LLAMA_KV4 = ["--arch", "llama", "--kv-heads", "4"]  # TP=4 needs 4 | n_kv_heads
+
+
+def tp_jobs(max_world: int) -> list[Job]:
+    """Tensor (+ sequence) parallelism, alone and as a 2-D mesh with FSDP2."""
+    jobs = [
+        # references: one TP group processes one data-parallel batch
+        Job("single", 1, []), Job("single", 1, ["--accum", "2"]),
+        Job("single", 1, LLAMA), Job("single", 1, ["--accum", "2", *LLAMA]),
+        Job("single", 1, LLAMA_KV4), Job("single", 1, ["--accum", "2", *LLAMA_KV4]),
+        Job("single", 1, ["--ref-world", "2", *LLAMA]),
+        Job("single", 1, ["--ref-world", "2", "--accum", "2", *LLAMA]),
+        Job("tp", 2), Job("tp", 2, ["--sp"]), Job("tp", 2, ["--ckpt"]),
+        Job("tp", 2, ["--sp", "--ckpt"]),
+        Job("tp", 2, LLAMA), Job("tp", 2, ["--sp", *LLAMA]),
+        Job("tp", 2, ["--sp", "--attn", "sdpa", *LLAMA]),
+        Job("tp", 4), Job("tp", 4, ["--sp"]),
+        Job("tp", 4, LLAMA_KV4), Job("tp", 4, ["--sp", *LLAMA_KV4]),
+        Job("fsdp2_full", 4, ["--tp", "2"]), Job("fsdp2_full", 4, ["--tp", "2", "--sp"]),
+        Job("fsdp2_grad_op", 4, ["--tp", "2", "--sp"]),
+        Job("fsdp2_full", 4, ["--tp", "2", "--sp", "--ckpt"]),
+        Job("fsdp2_full", 4, ["--tp", "2", "--sp", *LLAMA]),
+        Job("fsdp2_full", 8, ["--tp", "2", "--sp"]), Job("fsdp2_full", 8, ["--tp", "4", "--sp"]),
+    ]
+    return [j for j in jobs if j.nproc <= max_world]
 
 
 def matrix(quick: bool, max_world: int) -> list[Job]:
     jobs: list[Job] = []
     if quick:
-        jobs += [Job("single", 1, ["--ref-world", "2"])]
+        jobs += [Job("single", 1, ["--ref-world", "2"]), Job("single", 1, [])]
         jobs += [Job(s, 2) for s in ("ddp", "zero1", "fsdp_grad_op", "fsdp_full", "fsdp2_full")]
+        jobs += [Job("tp", 2, ["--sp"])]
         return jobs
     for w in (2, 4, 8):
         if w <= max_world:
@@ -78,6 +104,7 @@ def matrix(quick: bool, max_world: int) -> list[Job]:
              Job("fsdp2_full", 4, MEDIUM)]
     if max_world >= 8:
         jobs += [Job("zero1", 8), Job("fsdp_full", 8)]
+    jobs += tp_jobs(max_world)
     return [j for j in jobs if j.nproc <= max_world]
 
 

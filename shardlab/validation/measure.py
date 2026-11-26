@@ -21,12 +21,17 @@ from typing import Any
 
 import torch
 from torch import Tensor, nn
+from torch.utils._python_dispatch import TorchDispatchMode
 
 
 def local(t: Tensor) -> Tensor:
-    """The rank-local tensor behind a DTensor (FSDP2 shards); other tensors unchanged."""
-    inner = getattr(t, "_local_tensor", None)
-    return inner if isinstance(inner, Tensor) else t
+    """The rank-local tensor behind a DTensor (FSDP2 shards, TP), or the result buffer behind
+    an ``AsyncCollectiveTensor`` (pending TP redistribution); other tensors unchanged."""
+    for attr in ("_local_tensor", "elem"):
+        inner = getattr(t, attr, None)
+        if isinstance(inner, Tensor):
+            return local(inner)
+    return t
 
 
 def unique_storage_bytes(tensors: Iterable[Tensor | None]) -> int:
@@ -116,9 +121,10 @@ def _param_and_buffer_storages(model: nn.Module) -> set[int]:
     for t in list(model.parameters()) + list(model.buffers()):
         ptrs.add(local(t).untyped_storage().data_ptr())
     for fp in _fsdp2_params(model):
-        for t in _fsdp2_unsharded(fp):
-            if t.untyped_storage().nbytes() > 0:
-                ptrs.add(t.untyped_storage().data_ptr())
+        for t in _fsdp2_unsharded(fp):  # DTensors (on the TP mesh) under 2-D TP x FSDP2
+            st = local(t).untyped_storage()
+            if st.nbytes() > 0:
+                ptrs.add(st.data_ptr())
     for h in _fsdp_handles(model):
         flat = h.flat_param
         for buf in (flat, getattr(flat, "_local_shard", None),
@@ -177,3 +183,134 @@ class SavedTensorTracker:
         self._exclude = _param_and_buffer_storages(self.model)
         with torch.autograd.graph.saved_tensors_hooks(self._pack, self._unpack):
             yield self
+
+
+# --------------------------------------------------------------------------------------
+# Communication: count the bytes every collective moves during a training step.
+# --------------------------------------------------------------------------------------
+
+_FUNCOL = torch.ops._c10d_functional
+_C10D = torch.ops.c10d
+
+#: Collective ops -> normalised kind. Functional collectives (what DTensor and tensor
+#: parallelism use) and the in-place c10d ops behind ``torch.distributed.*`` (what FSDP,
+#: DDP's reducer and ``shardlab.zero`` use) both pass through the dispatcher.
+_KIND: dict[Any, str] = {
+    _FUNCOL.all_reduce: "all-reduce",
+    _FUNCOL.all_reduce_coalesced: "all-reduce",
+    _FUNCOL.all_gather_into_tensor: "all-gather",
+    _FUNCOL.all_gather_into_tensor_coalesced: "all-gather",
+    _FUNCOL.reduce_scatter_tensor: "reduce-scatter",
+    _FUNCOL.reduce_scatter_tensor_coalesced: "reduce-scatter",
+    _FUNCOL.all_to_all_single: "all-to-all",
+    _FUNCOL.broadcast: "broadcast",
+    _C10D.allreduce_: "all-reduce",
+    _C10D.allreduce_coalesced_: "all-reduce",
+    _C10D._allgather_base_: "all-gather",
+    _C10D.allgather_: "all-gather",
+    _C10D.allgather_into_tensor_coalesced_: "all-gather",
+    _C10D._reduce_scatter_base_: "reduce-scatter",
+    _C10D.reduce_scatter_: "reduce-scatter",
+    _C10D.reduce_scatter_tensor_coalesced_: "reduce-scatter",
+    _C10D.alltoall_base_: "all-to-all",
+    _C10D.broadcast_: "broadcast",
+}
+
+
+def _nbytes(ts: Any) -> int:
+    if isinstance(ts, Tensor):
+        return ts.numel() * ts.element_size()
+    if isinstance(ts, (list, tuple)):
+        return sum(_nbytes(t) for t in ts)
+    return 0
+
+
+def _group_ranks(group: Any) -> tuple[int, ...]:
+    import torch.distributed as dist
+    from torch.distributed.distributed_c10d import ProcessGroup, _resolve_process_group
+
+    if isinstance(group, str):
+        pg = _resolve_process_group(group)  # type: ignore[arg-type]
+    elif isinstance(group, ProcessGroup):
+        pg = group
+    else:  # TorchScript box around a ProcessGroup (c10d ops)
+        pg = ProcessGroup.unbox(group)
+    return tuple(dist.get_process_group_ranks(pg))
+
+
+@dataclass
+class CollectiveCall:
+    op: str  # all-reduce | all-gather | reduce-scatter | broadcast | all-to-all
+    ranks: tuple[int, ...]  # global ranks of the process group
+    payload_bytes: int  # logical full-tensor size: AR input, AG output, RS input
+    dtype: str
+    shape: tuple[int, ...]  # of the (first) input tensor
+
+
+def _describe(func: Any, args: tuple[Any, ...]) -> CollectiveCall | None:
+    packet = getattr(func, "_overloadpacket", None)
+    kind = _KIND.get(packet)
+    if kind is None:
+        return None
+    name = packet.__name__  # type: ignore[union-attr]
+    first = args[0]
+    t0 = first if isinstance(first, Tensor) else next(
+        (t for t in _flatten(first) if isinstance(t, Tensor)), None)
+    dtype = str(t0.dtype).replace("torch.", "") if t0 is not None else "?"
+    shape = tuple(t0.shape) if t0 is not None else ()
+    if packet in (_FUNCOL.all_reduce, _FUNCOL.all_reduce_coalesced):
+        group, payload = args[2], _nbytes(args[0])
+    elif packet in (_FUNCOL.all_gather_into_tensor, _FUNCOL.all_gather_into_tensor_coalesced):
+        group, payload = args[2], _nbytes(args[0]) * int(args[1])
+    elif packet in (_FUNCOL.reduce_scatter_tensor, _FUNCOL.reduce_scatter_tensor_coalesced,
+                    _FUNCOL.all_to_all_single):
+        group, payload = args[3], _nbytes(args[0])
+    elif packet is _FUNCOL.broadcast:
+        group, payload = args[2], _nbytes(args[0])
+    elif name in ("allreduce_", "allreduce_coalesced_", "broadcast_"):
+        group, payload = args[1], _nbytes(args[0])
+    else:  # c10d (output, input, group, ...) ops: the payload is the larger side
+        group, payload = args[2], max(_nbytes(args[0]), _nbytes(args[1]))
+    return CollectiveCall(kind, _group_ranks(group), payload, dtype, shape)
+
+
+def _flatten(x: Any) -> list[Any]:
+    if isinstance(x, (list, tuple)):
+        return [y for e in x for y in _flatten(e)]
+    return [x]
+
+
+class CollectiveCounter(TorchDispatchMode):
+    """Records every collective issued while active, with its payload and process group.
+
+    DTensor ops (tensor parallelism, FSDP2 under TP) are let through first so they
+    desugar into the functional collectives that are counted, as PyTorch's own
+    ``CommDebugMode`` does. Bytes are the logical payload of each call; per-rank wire
+    bytes follow from the op and the group size (ring algorithms, as in the model).
+    """
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.calls: list[CollectiveCall] = []
+
+    def __torch_dispatch__(self, func, types, args=(), kwargs=None):  # type: ignore[no-untyped-def]
+        from torch.distributed.tensor import DTensor
+
+        if any(t is DTensor for t in types):
+            return NotImplemented
+        kwargs = kwargs or {}
+        out = func(*args, **kwargs)
+        call = _describe(func, args)
+        if call is not None:
+            self.calls.append(call)
+        return out
+
+    def summary(self) -> list[dict[str, Any]]:
+        """Calls aggregated by (op, group, dtype, input shape): count and total bytes."""
+        agg: dict[tuple[str, tuple[int, ...], str, tuple[int, ...], int], int] = {}
+        for c in self.calls:
+            k = (c.op, c.ranks, c.dtype, c.shape, c.payload_bytes)
+            agg[k] = agg.get(k, 0) + 1
+        return [{"op": op, "ranks": list(r), "dtype": dt, "shape": list(shape), "calls": n,
+                 "payload_bytes": size, "total_bytes": n * size}
+                for (op, r, dt, shape, size), n in sorted(agg.items())]
