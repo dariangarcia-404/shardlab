@@ -105,12 +105,17 @@ class Attention(nn.Module):
         b, s, _ = x.shape
         a, kv, d = cfg.n_heads, cfg.kv_heads, cfg.head_dim
         if cfg.arch == "gpt2":
-            q, k, v = self.qkv(x).split([a * d, kv * d, kv * d], dim=-1)
+            qkv = self.qkv(x)
+            # Under tensor parallelism this rank holds a/t query and kv/t key/value heads
+            # (the fused weight is stored per-rank as [q_r; k_r; v_r], as in Megatron-LM).
+            kv_w = qkv.shape[-1] * kv // (a + 2 * kv)
+            q, k, v = qkv.split([qkv.shape[-1] - 2 * kv_w, kv_w, kv_w], dim=-1)
         else:
             q, k, v = self.wq(x), self.wk(x), self.wv(x)
-        q = q.view(b, s, a, d).transpose(1, 2)  # (b, a, s, d)
-        k = k.view(b, s, kv, d).transpose(1, 2)
-        v = v.view(b, s, kv, d).transpose(1, 2)
+        # Head counts come from the tensors, so a tensor-parallel shard works unchanged.
+        q = q.view(b, s, -1, d).transpose(1, 2)  # (b, heads, s, d)
+        k = k.view(b, s, -1, d).transpose(1, 2)
+        v = v.view(b, s, -1, d).transpose(1, 2)
         if cfg.arch == "llama":
             cos, sin = self.cos[:s], self.sin[:s]
             q = q * cos + _rotate_half(q) * sin
@@ -130,7 +135,7 @@ class Attention(nn.Module):
             if p > 0:
                 att = F.dropout(att, p)
             y = att @ v
-        y = y.transpose(1, 2).contiguous().view(b, s, a * d)
+        y = y.transpose(1, 2).contiguous().view(b, s, -1)
         y = self.proj(y)
         return F.dropout(y, p) if p > 0 else y
 
@@ -190,6 +195,9 @@ class GPT(nn.Module):
         self.activation_checkpointing = activation_checkpointing
         self.tok_emb = nn.Embedding(cfg.vocab_size, cfg.hidden)
         self.pos_emb = nn.Embedding(cfg.max_seq_len, cfg.hidden) if cfg.arch == "gpt2" else None
+        # Hook point after the embeddings (no parameters, saves nothing); tensor parallelism
+        # uses it to split the sequence before the first block under sequence parallelism.
+        self.embed_out = nn.Identity()
         self.blocks = nn.ModuleList(
             [Block(cfg, attn_impl, dropout) for _ in range(cfg.n_layers)]
         )
@@ -213,6 +221,7 @@ class GPT(nn.Module):
         x = self.tok_emb(idx)
         if self.pos_emb is not None:
             x = x + self.pos_emb.weight[:s]
+        x = self.embed_out(x)
         for blk in self.blocks:
             if self.activation_checkpointing and self.training:
                 # Reentrant checkpointing: only the block input is saved for
