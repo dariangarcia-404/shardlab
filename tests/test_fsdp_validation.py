@@ -48,6 +48,15 @@ def test_measured_bytes_match_model(tmp_path: Path, single: dict, strategy: str,
     for q, v in cmp["quantities"].items():
         # Only FSDP padding and the optimizer's scalar `step` tensors are unmodelled.
         assert abs(v["rel_error"]) < 2e-3, (q, v)
+    # Every collective of the step against the communication model (FSDP padding aside).
+    comm = cmp["comm"]["by_op_group"]
+    if strategy == "fsdp_full" and "--ckpt" in extra:
+        # Known, unmodelled: FSDP1 + reentrant checkpointing re-gathers every layer but the
+        # last a second time in backward (FSDP2 does not). Reduce-scatters still match.
+        assert comm["all-gather dp"]["rel_error"] > 0.1
+        assert abs(comm["reduce-scatter dp"]["rel_error"]) < 2e-3
+    else:
+        assert cmp["comm"]["worst_abs_error"] < 2e-3, comm
     if "--arch" not in extra:
         diffs = [abs(a - b) for a, b in zip(rec["losses"], single["losses"], strict=True)]
         assert max(diffs) < 1e-5, diffs
