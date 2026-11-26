@@ -1,0 +1,113 @@
+{
+ "name": "gpt2-fsdp_grad_op-w4-bf16",
+ "args": {
+  "strategy": "fsdp_grad_op",
+  "backend": "gloo",
+  "arch": "gpt2",
+  "layers": 4,
+  "hidden": 256,
+  "heads": 8,
+  "kv_heads": null,
+  "ffn": null,
+  "vocab": 512,
+  "seq_len": 128,
+  "micro_batch": 4,
+  "ref_world": null,
+  "accum": 1,
+  "shard_size": 2,
+  "steps": 3,
+  "measure_step": 1,
+  "lr": 0.001,
+  "clip": 1.0,
+  "seed": 0,
+  "ckpt": false,
+  "attn": "eager",
+  "precision": "bf16",
+  "threads": 2,
+  "out": "results/raw",
+  "name": null
+ },
+ "world_size": 4,
+ "data_world": 4,
+ "backend": "gloo",
+ "device": "cpu",
+ "torch": "2.15.0",
+ "host": {
+  "platform": "macOS-26.6.2-arm64-arm-64bit",
+  "machine": "arm64",
+  "cpus": 18
+ },
+ "model": {
+  "name": "validation-gpt2",
+  "arch": "gpt2",
+  "n_layers": 4,
+  "hidden": 256,
+  "n_heads": 8,
+  "vocab_size": 512,
+  "ffn_hidden": 1024,
+  "n_kv_heads": null,
+  "max_seq_len": 128,
+  "tie_embeddings": null,
+  "n_params": 3323392
+ },
+ "ranks": [
+  {
+   "activations": 22571012,
+   "activations_by_dtype": {
+    "int64": 8192,
+    "bfloat16": 21514240,
+    "float32": 1048580
+   },
+   "unsharded_params_after_forward": 6646784,
+   "params": 3323392,
+   "grads": 3323392,
+   "optimizer_states": 6646804
+  },
+  {
+   "activations": 22571012,
+   "activations_by_dtype": {
+    "int64": 8192,
+    "bfloat16": 21514240,
+    "float32": 1048580
+   },
+   "unsharded_params_after_forward": 6646784,
+   "params": 3323392,
+   "grads": 3323392,
+   "optimizer_states": 6646804
+  },
+  {
+   "activations": 22571012,
+   "activations_by_dtype": {
+    "int64": 8192,
+    "bfloat16": 21514240,
+    "float32": 1048580
+   },
+   "unsharded_params_after_forward": 6646784,
+   "params": 3323392,
+   "grads": 3323392,
+   "optimizer_states": 6646804
+  },
+  {
+   "activations": 22571012,
+   "activations_by_dtype": {
+    "int64": 8192,
+    "bfloat16": 21514240,
+    "float32": 1048580
+   },
+   "unsharded_params_after_forward": 6646784,
+   "params": 3323392,
+   "grads": 3323392,
+   "optimizer_states": 6646804
+  }
+ ],
+ "losses": [
+  6.293572425842285,
+  6.168680191040039,
+  6.098320484161377
+ ],
+ "step_seconds": [
+  1.2845813339954475,
+  1.323633667008835,
+  1.257595457995194
+ ]
+}
