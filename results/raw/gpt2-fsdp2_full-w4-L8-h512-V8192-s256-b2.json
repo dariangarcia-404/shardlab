@@ -1,0 +1,454 @@
+{
+ "name": "gpt2-fsdp2_full-w4-L8-h512-V8192-s256-b2",
+ "args": {
+  "strategy": "fsdp2_full",
+  "backend": "gloo",
+  "arch": "gpt2",
+  "layers": 8,
+  "hidden": 512,
+  "heads": 8,
+  "kv_heads": null,
+  "ffn": null,
+  "vocab": 8192,
+  "seq_len": 256,
+  "micro_batch": 2,
+  "ref_world": null,
+  "accum": 1,
+  "tp": 1,
+  "sp": false,
+  "shard_size": 2,
+  "steps": 10,
+  "measure_step": 1,
+  "lr": 0.001,
+  "clip": 1.0,
+  "seed": 0,
+  "ckpt": false,
+  "attn": "eager",
+  "precision": "fp32",
+  "threads": 2,
+  "out": "runs/full",
+  "name": null
+ },
+ "world_size": 4,
+ "data_world": 4,
+ "tp": 1,
+ "backend": "gloo",
+ "device": "cpu",
+ "torch": "2.15.0",
+ "host": {
+  "platform": "macOS-26.6.2-arm64-arm-64bit",
+  "machine": "arm64",
+  "cpus": 18
+ },
+ "model": {
+  "name": "validation-gpt2",
+  "arch": "gpt2",
+  "n_layers": 8,
+  "hidden": 512,
+  "n_heads": 8,
+  "vocab_size": 8192,
+  "ffn_hidden": 2048,
+  "n_kv_heads": null,
+  "max_seq_len": 256,
+  "tie_embeddings": null,
+  "n_params": 29545472
+ },
+ "ranks": [
+  {
+   "activations": 186724356,
+   "activations_by_dtype": {
+    "int64": 8192,
+    "float32": 186716164
+   },
+   "unsharded_params_after_forward": 17305600,
+   "collectives": [
+    {
+     "op": "all-gather",
+     "ranks": [
+      0,
+      1,
+      2,
+      3
+     ],
+     "dtype": "float32",
+     "shape": [
+      3152384
+     ],
+     "calls": 16,
+     "payload_bytes": 12609536,
+     "total_bytes": 201752576
+    },
+    {
+     "op": "all-gather",
+     "ranks": [
+      0,
+      1,
+      2,
+      3
+     ],
+     "dtype": "float32",
+     "shape": [
+      4326400
+     ],
+     "calls": 1,
+     "payload_bytes": 17305600,
+     "total_bytes": 17305600
+    },
+    {
+     "op": "all-reduce",
+     "ranks": [
+      0,
+      1,
+      2,
+      3
+     ],
+     "dtype": "float32",
+     "shape": [
+      100
+     ],
+     "calls": 1,
+     "payload_bytes": 400,
+     "total_bytes": 400
+    },
+    {
+     "op": "reduce-scatter",
+     "ranks": [
+      0,
+      1,
+      2,
+      3
+     ],
+     "dtype": "float32",
+     "shape": [
+      788096
+     ],
+     "calls": 8,
+     "payload_bytes": 12609536,
+     "total_bytes": 100876288
+    },
+    {
+     "op": "reduce-scatter",
+     "ranks": [
+      0,
+      1,
+      2,
+      3
+     ],
+     "dtype": "float32",
+     "shape": [
+      1081600
+     ],
+     "calls": 1,
+     "payload_bytes": 17305600,
+     "total_bytes": 17305600
+    }
+   ],
+   "params": 29545472,
+   "grads": 29545472,
+   "optimizer_states": 59091344
+  },
+  {
+   "activations": 186724356,
+   "activations_by_dtype": {
+    "int64": 8192,
+    "float32": 186716164
+   },
+   "unsharded_params_after_forward": 17305600,
+   "collectives": [
+    {
+     "op": "all-gather",
+     "ranks": [
+      0,
+      1,
+      2,
+      3
+     ],
+     "dtype": "float32",
+     "shape": [
+      3152384
+     ],
+     "calls": 16,
+     "payload_bytes": 12609536,
+     "total_bytes": 201752576
+    },
+    {
+     "op": "all-gather",
+     "ranks": [
+      0,
+      1,
+      2,
+      3
+     ],
+     "dtype": "float32",
+     "shape": [
+      4326400
+     ],
+     "calls": 1,
+     "payload_bytes": 17305600,
+     "total_bytes": 17305600
+    },
+    {
+     "op": "all-reduce",
+     "ranks": [
+      0,
+      1,
+      2,
+      3
+     ],
+     "dtype": "float32",
+     "shape": [
+      100
+     ],
+     "calls": 1,
+     "payload_bytes": 400,
+     "total_bytes": 400
+    },
+    {
+     "op": "reduce-scatter",
+     "ranks": [
+      0,
+      1,
+      2,
+      3
+     ],
+     "dtype": "float32",
+     "shape": [
+      788096
+     ],
+     "calls": 8,
+     "payload_bytes": 12609536,
+     "total_bytes": 100876288
+    },
+    {
+     "op": "reduce-scatter",
+     "ranks": [
+      0,
+      1,
+      2,
+      3
+     ],
+     "dtype": "float32",
+     "shape": [
+      1081600
+     ],
+     "calls": 1,
+     "payload_bytes": 17305600,
+     "total_bytes": 17305600
+    }
+   ],
+   "params": 29545472,
+   "grads": 29545472,
+   "optimizer_states": 59091344
+  },
+  {
+   "activations": 186724356,
+   "activations_by_dtype": {
+    "int64": 8192,
+    "float32": 186716164
+   },
+   "unsharded_params_after_forward": 17305600,
+   "collectives": [
+    {
+     "op": "all-gather",
+     "ranks": [
+      0,
+      1,
+      2,
+      3
+     ],
+     "dtype": "float32",
+     "shape": [
+      3152384
+     ],
+     "calls": 16,
+     "payload_bytes": 12609536,
+     "total_bytes": 201752576
+    },
+    {
+     "op": "all-gather",
+     "ranks": [
+      0,
+      1,
+      2,
+      3
+     ],
+     "dtype": "float32",
+     "shape": [
+      4326400
+     ],
+     "calls": 1,
+     "payload_bytes": 17305600,
+     "total_bytes": 17305600
+    },
+    {
+     "op": "all-reduce",
+     "ranks": [
+      0,
+      1,
+      2,
+      3
+     ],
+     "dtype": "float32",
+     "shape": [
+      100
+     ],
+     "calls": 1,
+     "payload_bytes": 400,
+     "total_bytes": 400
+    },
+    {
+     "op": "reduce-scatter",
+     "ranks": [
+      0,
+      1,
+      2,
+      3
+     ],
+     "dtype": "float32",
+     "shape": [
+      788096
+     ],
+     "calls": 8,
+     "payload_bytes": 12609536,
+     "total_bytes": 100876288
+    },
+    {
+     "op": "reduce-scatter",
+     "ranks": [
+      0,
+      1,
+      2,
+      3
+     ],
+     "dtype": "float32",
+     "shape": [
+      1081600
+     ],
+     "calls": 1,
+     "payload_bytes": 17305600,
+     "total_bytes": 17305600
+    }
+   ],
+   "params": 29545472,
+   "grads": 29545472,
+   "optimizer_states": 59091344
+  },
+  {
+   "activations": 186724356,
+   "activations_by_dtype": {
+    "int64": 8192,
+    "float32": 186716164
+   },
+   "unsharded_params_after_forward": 17305600,
+   "collectives": [
+    {
+     "op": "all-gather",
+     "ranks": [
+      0,
+      1,
+      2,
+      3
+     ],
+     "dtype": "float32",
+     "shape": [
+      3152384
+     ],
+     "calls": 16,
+     "payload_bytes": 12609536,
+     "total_bytes": 201752576
+    },
+    {
+     "op": "all-gather",
+     "ranks": [
+      0,
+      1,
+      2,
+      3
+     ],
+     "dtype": "float32",
+     "shape": [
+      4326400
+     ],
+     "calls": 1,
+     "payload_bytes": 17305600,
+     "total_bytes": 17305600
+    },
+    {
+     "op": "all-reduce",
+     "ranks": [
+      0,
+      1,
+      2,
+      3
+     ],
+     "dtype": "float32",
+     "shape": [
+      100
+     ],
+     "calls": 1,
+     "payload_bytes": 400,
+     "total_bytes": 400
+    },
+    {
+     "op": "reduce-scatter",
+     "ranks": [
+      0,
+      1,
+      2,
+      3
+     ],
+     "dtype": "float32",
+     "shape": [
+      788096
+     ],
+     "calls": 8,
+     "payload_bytes": 12609536,
+     "total_bytes": 100876288
+    },
+    {
+     "op": "reduce-scatter",
+     "ranks": [
+      0,
+      1,
+      2,
+      3
+     ],
+     "dtype": "float32",
+     "shape": [
+      1081600
+     ],
+     "calls": 1,
+     "payload_bytes": 17305600,
+     "total_bytes": 17305600
+    }
+   ],
+   "params": 29545472,
+   "grads": 29545472,
+   "optimizer_states": 59091344
+  }
+ ],
+ "losses": [
+  9.11277961730957,
+  9.094775199890137,
+  9.089057922363281,
+  9.05910873413086,
+  9.090631484985352,
+  9.046323776245117,
+  9.057933807373047,
+  9.040929794311523,
+  9.020674705505371,
+  9.02351188659668
+ ],
+ "step_seconds": [
+  1.6697643339866772,
+  1.725079125026241,
+  1.3504404169798363,
+  1.3259002499980852,
+  1.3065422500076238,
+  1.3109607500082348,
+  1.3633995830023196,
+  1.408897084009368,
+  1.4461244999838527,
+  1.4748433750064578
+ ]
+}

@@ -1,0 +1,94 @@
+{
+ "name": "gpt2-single-w4-L8-h512-V8192-s256-b2",
+ "args": {
+  "strategy": "single",
+  "backend": "gloo",
+  "arch": "gpt2",
+  "layers": 8,
+  "hidden": 512,
+  "heads": 8,
+  "kv_heads": null,
+  "ffn": null,
+  "vocab": 8192,
+  "seq_len": 256,
+  "micro_batch": 2,
+  "ref_world": 4,
+  "accum": 1,
+  "tp": 1,
+  "sp": false,
+  "shard_size": 2,
+  "steps": 10,
+  "measure_step": 1,
+  "lr": 0.001,
+  "clip": 1.0,
+  "seed": 0,
+  "ckpt": false,
+  "attn": "eager",
+  "precision": "fp32",
+  "threads": 8,
+  "out": "runs/full",
+  "name": null
+ },
+ "world_size": 1,
+ "data_world": 4,
+ "tp": 1,
+ "backend": "gloo",
+ "device": "cpu",
+ "torch": "2.15.0",
+ "host": {
+  "platform": "macOS-26.6.2-arm64-arm-64bit",
+  "machine": "arm64",
+  "cpus": 18
+ },
+ "model": {
+  "name": "validation-gpt2",
+  "arch": "gpt2",
+  "n_layers": 8,
+  "hidden": 512,
+  "n_heads": 8,
+  "vocab_size": 8192,
+  "ffn_hidden": 2048,
+  "n_kv_heads": null,
+  "max_seq_len": 256,
+  "tie_embeddings": null,
+  "n_params": 29545472
+ },
+ "ranks": [
+  {
+   "activations": 746897412,
+   "activations_by_dtype": {
+    "int64": 32768,
+    "float32": 746864644
+   },
+   "unsharded_params_after_forward": 0,
+   "collectives": [],
+   "params": 118181888,
+   "grads": 118181888,
+   "optimizer_states": 236364176
+  }
+ ],
+ "losses": [
+  9.11277961730957,
+  9.094775199890137,
+  9.089057922363281,
+  9.05910873413086,
+  9.090630531311035,
+  9.046323776245117,
+  9.057934761047363,
+  9.040926933288574,
+  9.020671844482422,
+  9.023506164550781
+ ],
+ "step_seconds": [
+  0.7878549169981852,
+  0.8398890829994343,
+  0.7848597080155741,
+  0.7803714580077212,
+  0.7928194160049316,
+  0.9546391659823712,
+  0.8973821669933386,
+  0.9508046669943724,
+  0.91926812499878,
+  0.9280755830113776
+ ]
+}

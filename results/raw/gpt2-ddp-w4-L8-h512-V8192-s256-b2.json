@@ -1,0 +1,646 @@
+{
+ "name": "gpt2-ddp-w4-L8-h512-V8192-s256-b2",
+ "args": {
+  "strategy": "ddp",
+  "backend": "gloo",
+  "arch": "gpt2",
+  "layers": 8,
+  "hidden": 512,
+  "heads": 8,
+  "kv_heads": null,
+  "ffn": null,
+  "vocab": 8192,
+  "seq_len": 256,
+  "micro_batch": 2,
+  "ref_world": null,
+  "accum": 1,
+  "tp": 1,
+  "sp": false,
+  "shard_size": 2,
+  "steps": 10,
+  "measure_step": 1,
+  "lr": 0.001,
+  "clip": 1.0,
+  "seed": 0,
+  "ckpt": false,
+  "attn": "eager",
+  "precision": "fp32",
+  "threads": 2,
+  "out": "runs/full",
+  "name": null
+ },
+ "world_size": 4,
+ "data_world": 4,
+ "tp": 1,
+ "backend": "gloo",
+ "device": "cpu",
+ "torch": "2.15.0",
+ "host": {
+  "platform": "macOS-26.6.2-arm64-arm-64bit",
+  "machine": "arm64",
+  "cpus": 18
+ },
+ "model": {
+  "name": "validation-gpt2",
+  "arch": "gpt2",
+  "n_layers": 8,
+  "hidden": 512,
+  "n_heads": 8,
+  "vocab_size": 8192,
+  "ffn_hidden": 2048,
+  "n_kv_heads": null,
+  "max_seq_len": 256,
+  "tie_embeddings": null,
+  "n_params": 29545472
+ },
+ "ranks": [
+  {
+   "activations": 186724356,
+   "activations_by_dtype": {
+    "int64": 8192,
+    "float32": 186716164
+   },
+   "unsharded_params_after_forward": 0,
+   "collectives": [
+    {
+     "op": "all-reduce",
+     "ranks": [
+      0,
+      1,
+      2,
+      3
+     ],
+     "dtype": "float32",
+     "shape": [
+      1050112
+     ],
+     "calls": 1,
+     "payload_bytes": 4200448,
+     "total_bytes": 4200448
+    },
+    {
+     "op": "all-reduce",
+     "ranks": [
+      0,
+      1,
+      2,
+      3
+     ],
+     "dtype": "float32",
+     "shape": [
+      6568448
+     ],
+     "calls": 1,
+     "payload_bytes": 26273792,
+     "total_bytes": 26273792
+    },
+    {
+     "op": "all-reduce",
+     "ranks": [
+      0,
+      1,
+      2,
+      3
+     ],
+     "dtype": "float32",
+     "shape": [
+      7092736
+     ],
+     "calls": 1,
+     "payload_bytes": 28370944,
+     "total_bytes": 28370944
+    },
+    {
+     "op": "all-reduce",
+     "ranks": [
+      0,
+      1,
+      2,
+      3
+     ],
+     "dtype": "float32",
+     "shape": [
+      7355392
+     ],
+     "calls": 1,
+     "payload_bytes": 29421568,
+     "total_bytes": 29421568
+    },
+    {
+     "op": "all-reduce",
+     "ranks": [
+      0,
+      1,
+      2,
+      3
+     ],
+     "dtype": "float32",
+     "shape": [
+      7478784
+     ],
+     "calls": 1,
+     "payload_bytes": 29915136,
+     "total_bytes": 29915136
+    },
+    {
+     "op": "broadcast",
+     "ranks": [
+      0,
+      1,
+      2,
+      3
+     ],
+     "dtype": "bool",
+     "shape": [
+      524288
+     ],
+     "calls": 1,
+     "payload_bytes": 524288,
+     "total_bytes": 524288
+    },
+    {
+     "op": "broadcast",
+     "ranks": [
+      0,
+      1,
+      2,
+      3
+     ],
+     "dtype": "int32",
+     "shape": [
+      5
+     ],
+     "calls": 1,
+     "payload_bytes": 20,
+     "total_bytes": 20
+    },
+    {
+     "op": "broadcast",
+     "ranks": [
+      0,
+      1,
+      2,
+      3
+     ],
+     "dtype": "int32",
+     "shape": [
+      101
+     ],
+     "calls": 1,
+     "payload_bytes": 404,
+     "total_bytes": 404
+    }
+   ],
+   "params": 118181888,
+   "grads": 118181888,
+   "optimizer_states": 236364176
+  },
+  {
+   "activations": 186724356,
+   "activations_by_dtype": {
+    "int64": 8192,
+    "float32": 186716164
+   },
+   "unsharded_params_after_forward": 0,
+   "collectives": [
+    {
+     "op": "all-reduce",
+     "ranks": [
+      0,
+      1,
+      2,
+      3
+     ],
+     "dtype": "float32",
+     "shape": [
+      1050112
+     ],
+     "calls": 1,
+     "payload_bytes": 4200448,
+     "total_bytes": 4200448
+    },
+    {
+     "op": "all-reduce",
+     "ranks": [
+      0,
+      1,
+      2,
+      3
+     ],
+     "dtype": "float32",
+     "shape": [
+      6568448
+     ],
+     "calls": 1,
+     "payload_bytes": 26273792,
+     "total_bytes": 26273792
+    },
+    {
+     "op": "all-reduce",
+     "ranks": [
+      0,
+      1,
+      2,
+      3
+     ],
+     "dtype": "float32",
+     "shape": [
+      7092736
+     ],
+     "calls": 1,
+     "payload_bytes": 28370944,
+     "total_bytes": 28370944
+    },
+    {
+     "op": "all-reduce",
+     "ranks": [
+      0,
+      1,
+      2,
+      3
+     ],
+     "dtype": "float32",
+     "shape": [
+      7355392
+     ],
+     "calls": 1,
+     "payload_bytes": 29421568,
+     "total_bytes": 29421568
+    },
+    {
+     "op": "all-reduce",
+     "ranks": [
+      0,
+      1,
+      2,
+      3
+     ],
+     "dtype": "float32",
+     "shape": [
+      7478784
+     ],
+     "calls": 1,
+     "payload_bytes": 29915136,
+     "total_bytes": 29915136
+    },
+    {
+     "op": "broadcast",
+     "ranks": [
+      0,
+      1,
+      2,
+      3
+     ],
+     "dtype": "bool",
+     "shape": [
+      524288
+     ],
+     "calls": 1,
+     "payload_bytes": 524288,
+     "total_bytes": 524288
+    },
+    {
+     "op": "broadcast",
+     "ranks": [
+      0,
+      1,
+      2,
+      3
+     ],
+     "dtype": "int32",
+     "shape": [
+      5
+     ],
+     "calls": 1,
+     "payload_bytes": 20,
+     "total_bytes": 20
+    },
+    {
+     "op": "broadcast",
+     "ranks": [
+      0,
+      1,
+      2,
+      3
+     ],
+     "dtype": "int32",
+     "shape": [
+      101
+     ],
+     "calls": 1,
+     "payload_bytes": 404,
+     "total_bytes": 404
+    }
+   ],
+   "params": 118181888,
+   "grads": 118181888,
+   "optimizer_states": 236364176
+  },
+  {
+   "activations": 186724356,
+   "activations_by_dtype": {
+    "int64": 8192,
+    "float32": 186716164
+   },
+   "unsharded_params_after_forward": 0,
+   "collectives": [
+    {
+     "op": "all-reduce",
+     "ranks": [
+      0,
+      1,
+      2,
+      3
+     ],
+     "dtype": "float32",
+     "shape": [
+      1050112
+     ],
+     "calls": 1,
+     "payload_bytes": 4200448,
+     "total_bytes": 4200448
+    },
+    {
+     "op": "all-reduce",
+     "ranks": [
+      0,
+      1,
+      2,
+      3
+     ],
+     "dtype": "float32",
+     "shape": [
+      6568448
+     ],
+     "calls": 1,
+     "payload_bytes": 26273792,
+     "total_bytes": 26273792
+    },
+    {
+     "op": "all-reduce",
+     "ranks": [
+      0,
+      1,
+      2,
+      3
+     ],
+     "dtype": "float32",
+     "shape": [
+      7092736
+     ],
+     "calls": 1,
+     "payload_bytes": 28370944,
+     "total_bytes": 28370944
+    },
+    {
+     "op": "all-reduce",
+     "ranks": [
+      0,
+      1,
+      2,
+      3
+     ],
+     "dtype": "float32",
+     "shape": [
+      7355392
+     ],
+     "calls": 1,
+     "payload_bytes": 29421568,
+     "total_bytes": 29421568
+    },
+    {
+     "op": "all-reduce",
+     "ranks": [
+      0,
+      1,
+      2,
+      3
+     ],
+     "dtype": "float32",
+     "shape": [
+      7478784
+     ],
+     "calls": 1,
+     "payload_bytes": 29915136,
+     "total_bytes": 29915136
+    },
+    {
+     "op": "broadcast",
+     "ranks": [
+      0,
+      1,
+      2,
+      3
+     ],
+     "dtype": "bool",
+     "shape": [
+      524288
+     ],
+     "calls": 1,
+     "payload_bytes": 524288,
+     "total_bytes": 524288
+    },
+    {
+     "op": "broadcast",
+     "ranks": [
+      0,
+      1,
+      2,
+      3
+     ],
+     "dtype": "int32",
+     "shape": [
+      5
+     ],
+     "calls": 1,
+     "payload_bytes": 20,
+     "total_bytes": 20
+    },
+    {
+     "op": "broadcast",
+     "ranks": [
+      0,
+      1,
+      2,
+      3
+     ],
+     "dtype": "int32",
+     "shape": [
+      101
+     ],
+     "calls": 1,
+     "payload_bytes": 404,
+     "total_bytes": 404
+    }
+   ],
+   "params": 118181888,
+   "grads": 118181888,
+   "optimizer_states": 236364176
+  },
+  {
+   "activations": 186724356,
+   "activations_by_dtype": {
+    "int64": 8192,
+    "float32": 186716164
+   },
+   "unsharded_params_after_forward": 0,
+   "collectives": [
+    {
+     "op": "all-reduce",
+     "ranks": [
+      0,
+      1,
+      2,
+      3
+     ],
+     "dtype": "float32",
+     "shape": [
+      1050112
+     ],
+     "calls": 1,
+     "payload_bytes": 4200448,
+     "total_bytes": 4200448
+    },
+    {
+     "op": "all-reduce",
+     "ranks": [
+      0,
+      1,
+      2,
+      3
+     ],
+     "dtype": "float32",
+     "shape": [
+      6568448
+     ],
+     "calls": 1,
+     "payload_bytes": 26273792,
+     "total_bytes": 26273792
+    },
+    {
+     "op": "all-reduce",
+     "ranks": [
+      0,
+      1,
+      2,
+      3
+     ],
+     "dtype": "float32",
+     "shape": [
+      7092736
+     ],
+     "calls": 1,
+     "payload_bytes": 28370944,
+     "total_bytes": 28370944
+    },
+    {
+     "op": "all-reduce",
+     "ranks": [
+      0,
+      1,
+      2,
+      3
+     ],
+     "dtype": "float32",
+     "shape": [
+      7355392
+     ],
+     "calls": 1,
+     "payload_bytes": 29421568,
+     "total_bytes": 29421568
+    },
+    {
+     "op": "all-reduce",
+     "ranks": [
+      0,
+      1,
+      2,
+      3
+     ],
+     "dtype": "float32",
+     "shape": [
+      7478784
+     ],
+     "calls": 1,
+     "payload_bytes": 29915136,
+     "total_bytes": 29915136
+    },
+    {
+     "op": "broadcast",
+     "ranks": [
+      0,
+      1,
+      2,
+      3
+     ],
+     "dtype": "bool",
+     "shape": [
+      524288
+     ],
+     "calls": 1,
+     "payload_bytes": 524288,
+     "total_bytes": 524288
+    },
+    {
+     "op": "broadcast",
+     "ranks": [
+      0,
+      1,
+      2,
+      3
+     ],
+     "dtype": "int32",
+     "shape": [
+      5
+     ],
+     "calls": 1,
+     "payload_bytes": 20,
+     "total_bytes": 20
+    },
+    {
+     "op": "broadcast",
+     "ranks": [
+      0,
+      1,
+      2,
+      3
+     ],
+     "dtype": "int32",
+     "shape": [
+      101
+     ],
+     "calls": 1,
+     "payload_bytes": 404,
+     "total_bytes": 404
+    }
+   ],
+   "params": 118181888,
+   "grads": 118181888,
+   "optimizer_states": 236364176
+  }
+ ],
+ "losses": [
+  9.11277961730957,
+  9.094775199890137,
+  9.089057922363281,
+  9.05910873413086,
+  9.090630531311035,
+  9.046323776245117,
+  9.057933807373047,
+  9.04092788696289,
+  9.020672798156738,
+  9.023507118225098
+ ],
+ "step_seconds": [
+  1.0839211670099758,
+  1.2335004159831442,
+  1.05344333400717,
+  1.080074625002453,
+  1.0791637910006102,
+  1.0950902919867076,
+  1.114131666981848,
+  1.1109635420143604,
+  1.1154121249855962,
+  1.2303247499803547
+ ]
+}

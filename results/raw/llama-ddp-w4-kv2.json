@@ -1,0 +1,598 @@
+{
+ "name": "llama-ddp-w4-kv2",
+ "args": {
+  "strategy": "ddp",
+  "backend": "gloo",
+  "arch": "llama",
+  "layers": 4,
+  "hidden": 256,
+  "heads": 8,
+  "kv_heads": 2,
+  "ffn": null,
+  "vocab": 512,
+  "seq_len": 128,
+  "micro_batch": 4,
+  "ref_world": null,
+  "accum": 1,
+  "tp": 1,
+  "sp": false,
+  "shard_size": 2,
+  "steps": 50,
+  "measure_step": 1,
+  "lr": 0.001,
+  "clip": 1.0,
+  "seed": 0,
+  "ckpt": false,
+  "attn": "eager",
+  "precision": "fp32",
+  "threads": 2,
+  "out": "runs/full",
+  "name": null
+ },
+ "world_size": 4,
+ "data_world": 4,
+ "tp": 1,
+ "backend": "gloo",
+ "device": "cpu",
+ "torch": "2.15.0",
+ "host": {
+  "platform": "macOS-26.6.2-arm64-arm-64bit",
+  "machine": "arm64",
+  "cpus": 18
+ },
+ "model": {
+  "name": "validation-llama",
+  "arch": "llama",
+  "n_layers": 4,
+  "hidden": 256,
+  "n_heads": 8,
+  "vocab_size": 512,
+  "ffn_hidden": 704,
+  "n_kv_heads": 2,
+  "max_seq_len": 128,
+  "tie_embeddings": null,
+  "n_params": 3082496
+ },
+ "ranks": [
+  {
+   "activations": 50358276,
+   "activations_by_dtype": {
+    "int64": 8192,
+    "float32": 50350084
+   },
+   "unsharded_params_after_forward": 0,
+   "collectives": [
+    {
+     "op": "all-reduce",
+     "ranks": [
+      0,
+      1,
+      2,
+      3
+     ],
+     "dtype": "float32",
+     "shape": [
+      311552
+     ],
+     "calls": 1,
+     "payload_bytes": 1246208,
+     "total_bytes": 1246208
+    },
+    {
+     "op": "all-reduce",
+     "ranks": [
+      0,
+      1,
+      2,
+      3
+     ],
+     "dtype": "float32",
+     "shape": [
+      2770944
+     ],
+     "calls": 1,
+     "payload_bytes": 11083776,
+     "total_bytes": 11083776
+    },
+    {
+     "op": "broadcast",
+     "ranks": [
+      0,
+      1,
+      2,
+      3
+     ],
+     "dtype": "bool",
+     "shape": [
+      65536
+     ],
+     "calls": 1,
+     "payload_bytes": 65536,
+     "total_bytes": 65536
+    },
+    {
+     "op": "broadcast",
+     "ranks": [
+      0,
+      1,
+      2,
+      3
+     ],
+     "dtype": "float32",
+     "shape": [
+      32768
+     ],
+     "calls": 1,
+     "payload_bytes": 131072,
+     "total_bytes": 131072
+    },
+    {
+     "op": "broadcast",
+     "ranks": [
+      0,
+      1,
+      2,
+      3
+     ],
+     "dtype": "int32",
+     "shape": [
+      2
+     ],
+     "calls": 1,
+     "payload_bytes": 8,
+     "total_bytes": 8
+    },
+    {
+     "op": "broadcast",
+     "ranks": [
+      0,
+      1,
+      2,
+      3
+     ],
+     "dtype": "int32",
+     "shape": [
+      40
+     ],
+     "calls": 1,
+     "payload_bytes": 160,
+     "total_bytes": 160
+    }
+   ],
+   "params": 12329984,
+   "grads": 12329984,
+   "optimizer_states": 24660124
+  },
+  {
+   "activations": 50358276,
+   "activations_by_dtype": {
+    "int64": 8192,
+    "float32": 50350084
+   },
+   "unsharded_params_after_forward": 0,
+   "collectives": [
+    {
+     "op": "all-reduce",
+     "ranks": [
+      0,
+      1,
+      2,
+      3
+     ],
+     "dtype": "float32",
+     "shape": [
+      311552
+     ],
+     "calls": 1,
+     "payload_bytes": 1246208,
+     "total_bytes": 1246208
+    },
+    {
+     "op": "all-reduce",
+     "ranks": [
+      0,
+      1,
+      2,
+      3
+     ],
+     "dtype": "float32",
+     "shape": [
+      2770944
+     ],
+     "calls": 1,
+     "payload_bytes": 11083776,
+     "total_bytes": 11083776
+    },
+    {
+     "op": "broadcast",
+     "ranks": [
+      0,
+      1,
+      2,
+      3
+     ],
+     "dtype": "bool",
+     "shape": [
+      65536
+     ],
+     "calls": 1,
+     "payload_bytes": 65536,
+     "total_bytes": 65536
+    },
+    {
+     "op": "broadcast",
+     "ranks": [
+      0,
+      1,
+      2,
+      3
+     ],
+     "dtype": "float32",
+     "shape": [
+      32768
+     ],
+     "calls": 1,
+     "payload_bytes": 131072,
+     "total_bytes": 131072
+    },
+    {
+     "op": "broadcast",
+     "ranks": [
+      0,
+      1,
+      2,
+      3
+     ],
+     "dtype": "int32",
+     "shape": [
+      2
+     ],
+     "calls": 1,
+     "payload_bytes": 8,
+     "total_bytes": 8
+    },
+    {
+     "op": "broadcast",
+     "ranks": [
+      0,
+      1,
+      2,
+      3
+     ],
+     "dtype": "int32",
+     "shape": [
+      40
+     ],
+     "calls": 1,
+     "payload_bytes": 160,
+     "total_bytes": 160
+    }
+   ],
+   "params": 12329984,
+   "grads": 12329984,
+   "optimizer_states": 24660124
+  },
+  {
+   "activations": 50358276,
+   "activations_by_dtype": {
+    "int64": 8192,
+    "float32": 50350084
+   },
+   "unsharded_params_after_forward": 0,
+   "collectives": [
+    {
+     "op": "all-reduce",
+     "ranks": [
+      0,
+      1,
+      2,
+      3
+     ],
+     "dtype": "float32",
+     "shape": [
+      311552
+     ],
+     "calls": 1,
+     "payload_bytes": 1246208,
+     "total_bytes": 1246208
+    },
+    {
+     "op": "all-reduce",
+     "ranks": [
+      0,
+      1,
+      2,
+      3
+     ],
+     "dtype": "float32",
+     "shape": [
+      2770944
+     ],
+     "calls": 1,
+     "payload_bytes": 11083776,
+     "total_bytes": 11083776
+    },
+    {
+     "op": "broadcast",
+     "ranks": [
+      0,
+      1,
+      2,
+      3
+     ],
+     "dtype": "bool",
+     "shape": [
+      65536
+     ],
+     "calls": 1,
+     "payload_bytes": 65536,
+     "total_bytes": 65536
+    },
+    {
+     "op": "broadcast",
+     "ranks": [
+      0,
+      1,
+      2,
+      3
+     ],
+     "dtype": "float32",
+     "shape": [
+      32768
+     ],
+     "calls": 1,
+     "payload_bytes": 131072,
+     "total_bytes": 131072
+    },
+    {
+     "op": "broadcast",
+     "ranks": [
+      0,
+      1,
+      2,
+      3
+     ],
+     "dtype": "int32",
+     "shape": [
+      2
+     ],
+     "calls": 1,
+     "payload_bytes": 8,
+     "total_bytes": 8
+    },
+    {
+     "op": "broadcast",
+     "ranks": [
+      0,
+      1,
+      2,
+      3
+     ],
+     "dtype": "int32",
+     "shape": [
+      40
+     ],
+     "calls": 1,
+     "payload_bytes": 160,
+     "total_bytes": 160
+    }
+   ],
+   "params": 12329984,
+   "grads": 12329984,
+   "optimizer_states": 24660124
+  },
+  {
+   "activations": 50358276,
+   "activations_by_dtype": {
+    "int64": 8192,
+    "float32": 50350084
+   },
+   "unsharded_params_after_forward": 0,
+   "collectives": [
+    {
+     "op": "all-reduce",
+     "ranks": [
+      0,
+      1,
+      2,
+      3
+     ],
+     "dtype": "float32",
+     "shape": [
+      311552
+     ],
+     "calls": 1,
+     "payload_bytes": 1246208,
+     "total_bytes": 1246208
+    },
+    {
+     "op": "all-reduce",
+     "ranks": [
+      0,
+      1,
+      2,
+      3
+     ],
+     "dtype": "float32",
+     "shape": [
+      2770944
+     ],
+     "calls": 1,
+     "payload_bytes": 11083776,
+     "total_bytes": 11083776
+    },
+    {
+     "op": "broadcast",
+     "ranks": [
+      0,
+      1,
+      2,
+      3
+     ],
+     "dtype": "bool",
+     "shape": [
+      65536
+     ],
+     "calls": 1,
+     "payload_bytes": 65536,
+     "total_bytes": 65536
+    },
+    {
+     "op": "broadcast",
+     "ranks": [
+      0,
+      1,
+      2,
+      3
+     ],
+     "dtype": "float32",
+     "shape": [
+      32768
+     ],
+     "calls": 1,
+     "payload_bytes": 131072,
+     "total_bytes": 131072
+    },
+    {
+     "op": "broadcast",
+     "ranks": [
+      0,
+      1,
+      2,
+      3
+     ],
+     "dtype": "int32",
+     "shape": [
+      2
+     ],
+     "calls": 1,
+     "payload_bytes": 8,
+     "total_bytes": 8
+    },
+    {
+     "op": "broadcast",
+     "ranks": [
+      0,
+      1,
+      2,
+      3
+     ],
+     "dtype": "int32",
+     "shape": [
+      40
+     ],
+     "calls": 1,
+     "payload_bytes": 160,
+     "total_bytes": 160
+    }
+   ],
+   "params": 12329984,
+   "grads": 12329984,
+   "optimizer_states": 24660124
+  }
+ ],
+ "losses": [
+  6.28307580947876,
+  6.231280326843262,
+  6.171876430511475,
+  6.136279106140137,
+  6.102395057678223,
+  6.091729640960693,
+  6.066652297973633,
+  6.0369110107421875,
+  6.030743598937988,
+  6.000781059265137,
+  5.955203056335449,
+  5.888675212860107,
+  5.843883037567139,
+  5.793582916259766,
+  5.709076881408691,
+  5.611237049102783,
+  5.473910331726074,
+  5.366727828979492,
+  5.308926105499268,
+  5.142408847808838,
+  5.0958709716796875,
+  4.958657264709473,
+  4.84235954284668,
+  4.731271743774414,
+  4.618622779846191,
+  4.461156368255615,
+  4.352564811706543,
+  4.254878044128418,
+  4.124931812286377,
+  3.9916210174560547,
+  3.7764129638671875,
+  3.693065881729126,
+  3.6217129230499268,
+  3.513312339782715,
+  3.4484245777130127,
+  3.2653026580810547,
+  3.171480655670166,
+  3.068786382675171,
+  3.021491289138794,
+  2.9322879314422607,
+  2.824655532836914,
+  2.703695774078369,
+  2.640725612640381,
+  2.5893242359161377,
+  2.5184414386749268,
+  2.4239392280578613,
+  2.354421377182007,
+  2.3406147956848145,
+  2.2897424697875977,
+  2.242565631866455
+ ],
+ "step_seconds": [
+  0.22259375001885928,
+  0.20639008298167028,
+  0.142605957982596,
+  0.15062508298433386,
+  0.1446959169988986,
+  0.147103833995061,
+  0.14308158299536444,
+  0.1439337500196416,
+  0.14016337500652298,
+  0.14287849998800084,
+  0.1436567089986056,
+  0.14248149999184534,
+  0.1428139579948038,
+  0.14421720799873583,
+  0.14407437498448417,
+  0.1449801670096349,
+  0.14306337499874644,
+  0.14357254200149328,
+  0.14523008302785456,
+  0.1440544160141144,
+  0.14301704199169762,
+  0.14256216600188054,
+  0.1429532920010388,
+  0.14240637500188313,
+  0.13946754101198167,
+  0.14235116701456718,
+  0.1422753329970874,
+  0.13669720801408403,
+  0.13487641600659117,
+  0.134526999987429,
+  0.13633724997635,
+  0.13844283399521373,
+  0.140095749986358,
+  0.136814208002761,
+  0.15046858400455676,
+  0.16079891598201357,
+  0.17729520797729492,
+  0.14475224999478087,
+  0.14175458400859497,
+  0.1404620419780258,
+  0.14417762498487718,
+  0.1474322919966653,
+  0.14223699999274686,
+  0.14510729198809713,
+  0.14941383298719302,
+  0.1438374579884112,
+  0.14423462498234585,
+  0.14446583300014026,
+  0.14161450002575293,
+  0.1466451249725651
+ ]
+}

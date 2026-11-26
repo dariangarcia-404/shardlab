@@ -1,0 +1,618 @@
+{
+ "name": "gpt2-tp-w4-tp4sp",
+ "args": {
+  "strategy": "tp",
+  "backend": "gloo",
+  "arch": "gpt2",
+  "layers": 4,
+  "hidden": 256,
+  "heads": 8,
+  "kv_heads": null,
+  "ffn": null,
+  "vocab": 512,
+  "seq_len": 128,
+  "micro_batch": 4,
+  "ref_world": null,
+  "accum": 1,
+  "tp": 1,
+  "sp": true,
+  "shard_size": 2,
+  "steps": 50,
+  "measure_step": 1,
+  "lr": 0.001,
+  "clip": 1.0,
+  "seed": 0,
+  "ckpt": false,
+  "attn": "eager",
+  "precision": "fp32",
+  "threads": 2,
+  "out": "runs/full",
+  "name": null
+ },
+ "world_size": 4,
+ "data_world": 1,
+ "tp": 4,
+ "backend": "gloo",
+ "device": "cpu",
+ "torch": "2.15.0",
+ "host": {
+  "platform": "macOS-26.6.2-arm64-arm-64bit",
+  "machine": "arm64",
+  "cpus": 18
+ },
+ "model": {
+  "name": "validation-gpt2",
+  "arch": "gpt2",
+  "n_layers": 4,
+  "hidden": 256,
+  "n_heads": 8,
+  "vocab_size": 512,
+  "ffn_hidden": 1024,
+  "n_kv_heads": null,
+  "max_seq_len": 128,
+  "tie_embeddings": null,
+  "n_params": 3323392
+ },
+ "ranks": [
+  {
+   "activations": 14566404,
+   "activations_by_dtype": {
+    "int64": 8192,
+    "float32": 14558212
+   },
+   "unsharded_params_after_forward": 0,
+   "collectives": [
+    {
+     "op": "all-gather",
+     "ranks": [
+      0,
+      1,
+      2,
+      3
+     ],
+     "dtype": "float32",
+     "shape": [
+      4,
+      32,
+      256
+     ],
+     "calls": 18,
+     "payload_bytes": 524288,
+     "total_bytes": 9437184
+    },
+    {
+     "op": "all-reduce",
+     "ranks": [
+      0,
+      1,
+      2,
+      3
+     ],
+     "dtype": "float32",
+     "shape": [],
+     "calls": 25,
+     "payload_bytes": 4,
+     "total_bytes": 100
+    },
+    {
+     "op": "all-reduce",
+     "ranks": [
+      0,
+      1,
+      2,
+      3
+     ],
+     "dtype": "float32",
+     "shape": [
+      4,
+      128,
+      256
+     ],
+     "calls": 1,
+     "payload_bytes": 524288,
+     "total_bytes": 524288
+    },
+    {
+     "op": "all-reduce",
+     "ranks": [
+      0,
+      1,
+      2,
+      3
+     ],
+     "dtype": "float32",
+     "shape": [
+      256
+     ],
+     "calls": 18,
+     "payload_bytes": 1024,
+     "total_bytes": 18432
+    },
+    {
+     "op": "all-reduce",
+     "ranks": [
+      0,
+      1,
+      2,
+      3
+     ],
+     "dtype": "float32",
+     "shape": [
+      512,
+      1
+     ],
+     "calls": 3,
+     "payload_bytes": 2048,
+     "total_bytes": 6144
+    },
+    {
+     "op": "reduce-scatter",
+     "ranks": [
+      0,
+      1,
+      2,
+      3
+     ],
+     "dtype": "float32",
+     "shape": [
+      16,
+      32,
+      256
+     ],
+     "calls": 17,
+     "payload_bytes": 524288,
+     "total_bytes": 8912896
+    }
+   ],
+   "params": 3441664,
+   "grads": 3441664,
+   "optimizer_states": 6883536
+  },
+  {
+   "activations": 14566404,
+   "activations_by_dtype": {
+    "int64": 8192,
+    "float32": 14558212
+   },
+   "unsharded_params_after_forward": 0,
+   "collectives": [
+    {
+     "op": "all-gather",
+     "ranks": [
+      0,
+      1,
+      2,
+      3
+     ],
+     "dtype": "float32",
+     "shape": [
+      4,
+      32,
+      256
+     ],
+     "calls": 18,
+     "payload_bytes": 524288,
+     "total_bytes": 9437184
+    },
+    {
+     "op": "all-reduce",
+     "ranks": [
+      0,
+      1,
+      2,
+      3
+     ],
+     "dtype": "float32",
+     "shape": [],
+     "calls": 25,
+     "payload_bytes": 4,
+     "total_bytes": 100
+    },
+    {
+     "op": "all-reduce",
+     "ranks": [
+      0,
+      1,
+      2,
+      3
+     ],
+     "dtype": "float32",
+     "shape": [
+      4,
+      128,
+      256
+     ],
+     "calls": 1,
+     "payload_bytes": 524288,
+     "total_bytes": 524288
+    },
+    {
+     "op": "all-reduce",
+     "ranks": [
+      0,
+      1,
+      2,
+      3
+     ],
+     "dtype": "float32",
+     "shape": [
+      256
+     ],
+     "calls": 18,
+     "payload_bytes": 1024,
+     "total_bytes": 18432
+    },
+    {
+     "op": "all-reduce",
+     "ranks": [
+      0,
+      1,
+      2,
+      3
+     ],
+     "dtype": "float32",
+     "shape": [
+      512,
+      1
+     ],
+     "calls": 3,
+     "payload_bytes": 2048,
+     "total_bytes": 6144
+    },
+    {
+     "op": "reduce-scatter",
+     "ranks": [
+      0,
+      1,
+      2,
+      3
+     ],
+     "dtype": "float32",
+     "shape": [
+      16,
+      32,
+      256
+     ],
+     "calls": 17,
+     "payload_bytes": 524288,
+     "total_bytes": 8912896
+    }
+   ],
+   "params": 3441664,
+   "grads": 3441664,
+   "optimizer_states": 6883536
+  },
+  {
+   "activations": 14566404,
+   "activations_by_dtype": {
+    "int64": 8192,
+    "float32": 14558212
+   },
+   "unsharded_params_after_forward": 0,
+   "collectives": [
+    {
+     "op": "all-gather",
+     "ranks": [
+      0,
+      1,
+      2,
+      3
+     ],
+     "dtype": "float32",
+     "shape": [
+      4,
+      32,
+      256
+     ],
+     "calls": 18,
+     "payload_bytes": 524288,
+     "total_bytes": 9437184
+    },
+    {
+     "op": "all-reduce",
+     "ranks": [
+      0,
+      1,
+      2,
+      3
+     ],
+     "dtype": "float32",
+     "shape": [],
+     "calls": 25,
+     "payload_bytes": 4,
+     "total_bytes": 100
+    },
+    {
+     "op": "all-reduce",
+     "ranks": [
+      0,
+      1,
+      2,
+      3
+     ],
+     "dtype": "float32",
+     "shape": [
+      4,
+      128,
+      256
+     ],
+     "calls": 1,
+     "payload_bytes": 524288,
+     "total_bytes": 524288
+    },
+    {
+     "op": "all-reduce",
+     "ranks": [
+      0,
+      1,
+      2,
+      3
+     ],
+     "dtype": "float32",
+     "shape": [
+      256
+     ],
+     "calls": 18,
+     "payload_bytes": 1024,
+     "total_bytes": 18432
+    },
+    {
+     "op": "all-reduce",
+     "ranks": [
+      0,
+      1,
+      2,
+      3
+     ],
+     "dtype": "float32",
+     "shape": [
+      512,
+      1
+     ],
+     "calls": 3,
+     "payload_bytes": 2048,
+     "total_bytes": 6144
+    },
+    {
+     "op": "reduce-scatter",
+     "ranks": [
+      0,
+      1,
+      2,
+      3
+     ],
+     "dtype": "float32",
+     "shape": [
+      16,
+      32,
+      256
+     ],
+     "calls": 17,
+     "payload_bytes": 524288,
+     "total_bytes": 8912896
+    }
+   ],
+   "params": 3441664,
+   "grads": 3441664,
+   "optimizer_states": 6883536
+  },
+  {
+   "activations": 14566404,
+   "activations_by_dtype": {
+    "int64": 8192,
+    "float32": 14558212
+   },
+   "unsharded_params_after_forward": 0,
+   "collectives": [
+    {
+     "op": "all-gather",
+     "ranks": [
+      0,
+      1,
+      2,
+      3
+     ],
+     "dtype": "float32",
+     "shape": [
+      4,
+      32,
+      256
+     ],
+     "calls": 18,
+     "payload_bytes": 524288,
+     "total_bytes": 9437184
+    },
+    {
+     "op": "all-reduce",
+     "ranks": [
+      0,
+      1,
+      2,
+      3
+     ],
+     "dtype": "float32",
+     "shape": [],
+     "calls": 25,
+     "payload_bytes": 4,
+     "total_bytes": 100
+    },
+    {
+     "op": "all-reduce",
+     "ranks": [
+      0,
+      1,
+      2,
+      3
+     ],
+     "dtype": "float32",
+     "shape": [
+      4,
+      128,
+      256
+     ],
+     "calls": 1,
+     "payload_bytes": 524288,
+     "total_bytes": 524288
+    },
+    {
+     "op": "all-reduce",
+     "ranks": [
+      0,
+      1,
+      2,
+      3
+     ],
+     "dtype": "float32",
+     "shape": [
+      256
+     ],
+     "calls": 18,
+     "payload_bytes": 1024,
+     "total_bytes": 18432
+    },
+    {
+     "op": "all-reduce",
+     "ranks": [
+      0,
+      1,
+      2,
+      3
+     ],
+     "dtype": "float32",
+     "shape": [
+      512,
+      1
+     ],
+     "calls": 3,
+     "payload_bytes": 2048,
+     "total_bytes": 6144
+    },
+    {
+     "op": "reduce-scatter",
+     "ranks": [
+      0,
+      1,
+      2,
+      3
+     ],
+     "dtype": "float32",
+     "shape": [
+      16,
+      32,
+      256
+     ],
+     "calls": 17,
+     "payload_bytes": 524288,
+     "total_bytes": 8912896
+    }
+   ],
+   "params": 3441664,
+   "grads": 3441664,
+   "optimizer_states": 6883536
+  }
+ ],
+ "losses": [
+  6.25622034072876,
+  6.190242290496826,
+  6.209508895874023,
+  6.17995548248291,
+  6.1075239181518555,
+  6.245828151702881,
+  6.078442573547363,
+  6.12832498550415,
+  6.072691440582275,
+  5.984165191650391,
+  6.002373218536377,
+  5.9896368980407715,
+  5.860539436340332,
+  5.819035053253174,
+  5.861127853393555,
+  5.771825313568115,
+  5.690157890319824,
+  5.716598033905029,
+  5.628623962402344,
+  5.65463399887085,
+  5.62954568862915,
+  5.483160972595215,
+  5.413497447967529,
+  5.424591541290283,
+  5.376518249511719,
+  5.316102027893066,
+  5.224020957946777,
+  5.167737007141113,
+  5.134054183959961,
+  4.968934535980225,
+  4.959719181060791,
+  4.992101669311523,
+  4.92838716506958,
+  4.868536949157715,
+  4.839844703674316,
+  4.7034711837768555,
+  4.626773834228516,
+  4.5998358726501465,
+  4.639810085296631,
+  4.558496475219727,
+  4.417088508605957,
+  4.469356060028076,
+  4.394698143005371,
+  4.362466335296631,
+  4.219741344451904,
+  4.188230514526367,
+  4.127502918243408,
+  4.090579509735107,
+  4.093297481536865,
+  3.975903034210205
+ ],
+ "step_seconds": [
+  0.40334062502370216,
+  0.22119333400041796,
+  0.1503795419994276,
+  0.15033816700452007,
+  0.15244991600047797,
+  0.15320233299280517,
+  0.15030270797433332,
+  0.14779433299554512,
+  0.1507815840013791,
+  0.1475972080079373,
+  0.1475332919799257,
+  0.14904608399956487,
+  0.14877695799805224,
+  0.1487280839937739,
+  0.15660662500886247,
+  0.15906258299946785,
+  0.14976270799525082,
+  0.15212283399887383,
+  0.161458250018768,
+  0.16045941700576805,
+  0.15534941697842441,
+  0.1565713330055587,
+  0.16414387500844896,
+  0.1517187920107972,
+  0.15098679199581966,
+  0.1485197089787107,
+  0.15192575001856312,
+  0.14936370801297016,
+  0.14906166700529866,
+  0.14753808299428783,
+  0.15201095899101347,
+  0.15007070801220834,
+  0.1487198749964591,
+  0.1517768750200048,
+  0.14774975000182167,
+  0.15470512499450706,
+  0.15390491700964049,
+  0.15203495798050426,
+  0.14823870800319128,
+  0.1510002079885453,
+  0.14853999999468215,
+  0.15023150001070462,
+  0.1523407920030877,
+  0.15430979200755246,
+  0.15628137500607409,
+  0.14728224999271333,
+  0.15118037501815706,
+  0.1481694589892868,
+  0.1478427909896709,
+  0.1493914579914417
+ ]
+}

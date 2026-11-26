@@ -86,12 +86,14 @@ elements:
 
 | saved tensor | elements | TP split |
 |---|---|---|
-| norm1 input, QKV input (norm1 output) | 2·sbh | replicated (÷t with sequence parallel) |
+| norm1 input | sbh | replicated (÷t with sequence parallel) |
+| QKV input (norm1 output) | sbh | replicated; with SP see below |
 | Q, K, V | eager: 3·sbh (GQA heads materialised); flash: (1 + 2a_kv/a)·sbh | ÷t |
 | softmax output (eager only) | a·s²·b | ÷t |
 | attention log-sum-exp (flash only) | a·s·b (fp32) | ÷t |
 | output-projection input | sbh | ÷t |
-| norm2 input, MLP input | 2·sbh | replicated (÷t with SP) |
+| norm2 input | sbh | replicated (÷t with SP) |
+| MLP input (norm2 output) | sbh | replicated; with SP see below |
 | GELU MLP: GELU input + fc2 input | 2·sbf | ÷t |
 | SwiGLU MLP: gate, silu(gate), up, down-proj input | 4·sbf | ÷t |
 | norm statistics (fp32) | LayerNorm 2, RMSNorm 1 per token per norm | replicated (÷t with SP) |
@@ -102,9 +104,21 @@ paper's `34sbh + 5as²b` plus the norm statistics the paper leaves out;
 `tests/test_memory.py` checks the TP (`10 + 24/t + 5as/(ht)`) and
 sequence-parallel (`(34 + 5as/h)/t`) forms too.
 
+**Sequence parallelism: which GEMM input is saved.** Under SP the input of each
+column-parallel GEMM (QKV, MLP-in, LM head) is all-gathered from sequence shards
+first. Megatron-LM, and therefore Korthikanti et al.'s `(34 + 5as/h)/t`, saves the
+local shard and all-gathers it a second time in backward for the weight gradient.
+PyTorch's `parallelize_module` (DTensor) saves the gathered tensor, so those three
+terms are full-size: `2·sbh(1 − 1/t)` more per layer and `sbh(1 − 1/t)` more for
+the LM head, in exchange for no backward all-gather. The model follows PyTorch by
+default (validated on gloo, Section 7); `Strategy(sp_regather=True)` selects
+Megatron-LM's variant (paper form, not measured here). For Llama-7B with TP=2 + SP
+the difference is 5.0 vs 5.5 GiB of activations per GPU.
+
 Outside the blocks: token ids and targets (int64), final norm input and
 statistics, LM-head input, and the fp32 log-softmax output saved by
-cross-entropy (`4·sbV`, split by `t` for a vocab-parallel loss). The forward
+cross-entropy (`4·sbV`, split by `t` for a vocab-parallel loss; PyTorch's
+`loss_parallel` saves nothing else that scales with V). The forward
 logits and backward logit gradient are counted as a transient
 `sbV·(act + 4)`.
 
@@ -140,11 +154,34 @@ accumulation micro-steps:
 | `ddp` | all-reduce(gΨ) once (`no_sync` while accumulating) |
 | `zero1` | reduce-scatter(gΨ) + all-gather(pΨ) once |
 | `zero2` | G × [all-gather(pΨ) in forward + reduce-scatter(gΨ)] |
-| `zero3` | G × [all-gather(pΨ) forward + all-gather(pΨ) backward + reduce-scatter(gΨ)] |
+| `zero3` | G × [all-gather(pΨ) forward + all-gather(p(Ψ − Ψ_root)) backward + reduce-scatter(gΨ)] |
 | `hybrid` | `zero3` inside a node + G × all-reduce(gΨ/N) across nodes |
-| TP | 4 all-reduces of the `s·b·h` activation per layer per micro-step (6 with checkpointing); with SP, all-gather + reduce-scatter of the same volume |
+| TP | see below |
 
-So DDP, ZeRO-1 and ZeRO-2 move 2Ψ per step and ZeRO-3 3Ψ, as in ZeRO Sec. 7.
+So DDP, ZeRO-1 and ZeRO-2 move 2Ψ per step and ZeRO-3 3Ψ, as in ZeRO Sec. 7,
+minus the root unit (embeddings, final norm, LM head), which FSDP keeps gathered
+from forward into backward and so gathers only once (measured for FSDP1 and FSDP2;
+Llama-7B: 34.9 instead of 35.4 GB per GPU per step on 8 GPUs).
+
+**Tensor parallelism**, per micro-step, within the TP group of t ranks, with
+`A = s·b·h` activation bytes:
+
+| where | without SP | with SP |
+|---|---|---|
+| each layer, forward | 2 all-reduce(A) (after the row-parallel attention output and MLP-out GEMMs) | 2 all-gather(A) + 2 reduce-scatter(A) |
+| each layer, backward | 2 all-reduce(A) (input gradients of the column-parallel GEMMs) | 2 all-gather(A) + 2 reduce-scatter(A) |
+| each layer, checkpointing | + the forward collectives again | + the forward collectives again |
+| vocab-parallel embedding | all-reduce(A) forward | reduce-scatter(A) forward, all-gather(A) backward; with learned absolute positions (GPT-2) all-reduce(A), add positions, split (as Megatron-LM does) |
+| LM head (column-parallel) | all-reduce(A) of its input gradient | all-gather(A) forward, reduce-scatter(A) backward |
+| vocab-parallel cross-entropy | 3 all-reduce(s·b fp32): max, Σexp, target logit | same |
+| norm weights | none (replicated input, identical gradients) | 1 all-reduce per weight/bias gradient (partial sums over sequence shards) |
+| `sp_regather` (Megatron-LM) | – | + 2 all-gather(A) per layer + 1 for the LM head, in backward |
+
+A ring all-gather plus reduce-scatter sends what one all-reduce does, so SP moves
+the same activation bytes as plain TP. The original model had only the
+`4L` per-layer all-reduces; the embedding/LM-head terms add `2·A` per micro-step
+(small at Llama scale, `2/(4L)`, but 11% of the TP traffic of a 4-layer model) and
+the loss statistics are O(s·b).
 DP collectives use NVLink bandwidth while the group fits in one node and NIC
 bandwidth once it spans nodes; TP groups are always intra-node.
 
@@ -179,6 +216,85 @@ Not modelled: pipeline parallelism, CPU/NVMe offload, expert parallelism,
 optimizer-step temporaries (`foreach` AdamW allocates scratch the size of the
 local shard, after activations are freed), allocator rounding, and
 communication latency (α) terms, which matter for small messages.
+
+## 7. Tensor and sequence parallelism: what the measurements showed
+
+The validation harness runs `torch.distributed.tensor.parallel` on the reference
+model on gloo: pure TP over 2 and 4 ranks, TP + SP, with checkpointing and SDPA,
+and 2-D meshes of FSDP2 × TP (4 ranks as 2 × 2, 8 ranks as 4 × 2 and 2 × 4) with
+`fully_shard` over the `dp` mesh dimension. Every combination tried runs on gloo,
+including `loss_parallel` and FSDP2 with TP-sharded DTensor parameters; nothing had
+to be skipped. Parameters, gradients, optimizer state, saved activations,
+FSDP's gathered buffers and every collective are compared with the model
+(`results/cpu-gloo/validation.md`). The plan is Megatron-LM's: Q/K/V and the
+MLP's first GEMM(s) column-parallel, the attention output and last MLP GEMM
+row-parallel, embedding and (untied) LM head split along the vocabulary,
+`loss_parallel` cross-entropy, `SequenceParallel` norms under SP.
+
+What the measurements changed in `shardlab.model`:
+
+* **SP activations** (Section 3): the gathered GEMM inputs are saved at full size
+  by PyTorch. Before the fix the model was 2,359,296 bytes (10.7%) low on the
+  GPT-2-style run with TP=2 and 3,538,944 bytes (32.1%) low with TP=4, which is
+  exactly `(2L + 1)·sbh·(1 − 1/t)·4` bytes (with checkpointing only the LM-head
+  term remains: `sbh(1 − 1/t)·4`).
+* **TP communication** (Section 4): the embedding, LM-head and loss collectives,
+  and under SP the norm-gradient all-reduces and the reduce-scatter/all-gather
+  pairing of the embedding. Before: 16 all-reduces predicted where 21 (plus 25
+  clipping scalars) were issued on the 4-layer model, i.e. the old model was
+  8–16% low on TP traffic across the 18 TP runs. After: every (collective,
+  process group) total in every TP run matches to the byte.
+* **ZeRO-3 communication**: the root unit is gathered once, not twice. This one
+  is not TP-specific; it was found because the harness now counts DP collectives
+  too.
+* **Gradient-reduction dtype**: with `MixedPrecision(param_dtype=bf16,
+  reduce_dtype=float32)` the reduce-scatter carries fp32 gradients, twice what
+  `bf16-mixed` assumed. `PrecisionPolicy.reduce_bytes` makes it explicit (default:
+  the gradient dtype, which is FSDP's default when `reduce_dtype` is unset).
+* **Embedding gradient transient**: the backward of PyTorch's vocab-parallel
+  embedding produces a replicated, full-vocabulary `V × h` gradient on every TP
+  rank, which is re-sharded afterwards (FSDP2 does this itself; the harness does
+  it for pure TP). The model adds `V·h·g` to the transient gradients under TP. It
+  is inferred from the gradient's measured placement, not from a peak-memory
+  measurement (CPU has no allocator peak to read).
+
+What the measurements showed about PyTorch's TP API (the harness avoids each; the
+model assumes they are avoided):
+
+* `PrepareModuleInput(..., use_local_output=True)` (or no `PrepareModuleInput`)
+  on attention/MLP makes every column-parallel GEMM wrap its own replicated
+  input, so each reduces its own input gradient: 5 all-reduces per Llama layer in
+  backward (Q, K, V, W1, W3) instead of 2, and under SP all-reduces where
+  reduce-scatters suffice. With `use_local_output=False` the gradients are summed
+  as one `Partial` DTensor and reduced once.
+* Under SP the norm weights' gradients stay `Partial` after backward. Without an
+  explicit reduction every later use all-reduces them again: 72 all-reduces in
+  our step (once in the gradient-norm computation, three times inside AdamW) where
+  18 suffice. FSDP2 redistributes to the parameter's placement in its
+  post-backward; for pure TP the harness does the same (`reconcile_tp_grads`).
+* `torch.nn.utils.clip_grad_norm_` cannot stack norms of gradients that live on
+  different meshes (TP-sharded DTensors next to replicated tensors); the harness
+  reduces each norm over its own mesh and sums them.
+* GPT-2's fused QKV weight needs Megatron's per-rank `[Q_r; K_r; V_r]` row layout
+  before `ColwiseParallel`, or rank 0 gets all of Q and none of V.
+
+**Remaining disagreements.** FSDP1 `FULL_SHARD` with (reentrant) activation
+checkpointing all-gathers 48% more than modelled: the recomputation re-gathers every
+layer unit but the last a second time in backward. FSDP2 with checkpointing matches
+exactly, and the model does not distinguish FSDP1 from FSDP2. On loss equivalence, 7 of
+18 TP runs exceed the "2× noise floor" criterion: the GPT-2 2-D runs at data-parallel
+width 2 (about 6×, at the step-6 loss spike that also produces the floor) and Llama TP=4
+(about 30× of a 3.8e-6 floor, one blip). Step-0 gradients of these configurations equal
+single-process gradients to 1.4e-6 relative, so this is rounding amplified by the
+training dynamics; a 2-way accumulation floor does not reorder the GEMM reductions that
+TP does, so it is too optimistic as a reference for TP.
+
+**Measured on gloo, not modelled:** gradient-norm scalars (one 4-byte all-reduce per
+TP-sharded tensor, two on a 2-D mesh) and DDP's per-forward broadcast of module
+buffers. **Not validated:** TP in bf16 (the harness runs TP in fp32 only), DDP or
+ZeRO-1 combined with TP (the planner's `ddp+tp`, `zero1+tp` candidates; the harness
+uses FSDP2 for the data-parallel dimension), Megatron-LM's `sp_regather` variant,
+and TP step time.
 
 ## References
 
