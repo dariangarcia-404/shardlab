@@ -29,6 +29,9 @@ class Job:
 
 
 LLAMA = ["--arch", "llama", "--kv-heads", "2"]
+# ~30M parameters, so the bytes are not dominated by small tensors.
+MEDIUM = ["--layers", "8", "--hidden", "512", "--heads", "8", "--vocab", "8192",
+          "--seq-len", "256", "--micro-batch", "2", "--steps", "10"]
 # bf16 GEMMs have no fast path on many CPUs (~300x slower than fp32 on the
 # reference machine), so bf16 jobs only run long enough to measure memory.
 BF16 = ["--precision", "bf16", "--steps", "3"]
@@ -38,14 +41,18 @@ def matrix(quick: bool, max_world: int) -> list[Job]:
     jobs: list[Job] = []
     if quick:
         jobs += [Job("single", 1, ["--ref-world", "2"])]
-        jobs += [Job(s, 2) for s in ("ddp", "zero1", "fsdp_grad_op", "fsdp_full")]
+        jobs += [Job(s, 2) for s in ("ddp", "zero1", "fsdp_grad_op", "fsdp_full", "fsdp2_full")]
         return jobs
     for w in (2, 4, 8):
         if w <= max_world:
             jobs.append(Job("single", 1, ["--ref-world", str(w)]))
-    for s in ("ddp", "zero1", "fsdp_no_shard", "fsdp_grad_op", "fsdp_full"):
+            # Noise floor: identical math, different fp32 summation order.
+            jobs.append(Job("single", 1, ["--ref-world", str(w), "--accum", "2"]))
+    for s in ("ddp", "zero1", "fsdp_no_shard", "fsdp_grad_op", "fsdp_full", "fsdp2_grad_op",
+              "fsdp2_full"):
         jobs.append(Job(s, 2))
-    for s in ("ddp", "zero1", "fsdp_no_shard", "fsdp_grad_op", "fsdp_full", "fsdp_hybrid"):
+    for s in ("ddp", "zero1", "fsdp_no_shard", "fsdp_grad_op", "fsdp_full", "fsdp_hybrid",
+              "fsdp2_grad_op", "fsdp2_full", "fsdp2_hybrid"):
         jobs.append(Job(s, 4))
     jobs += [
         Job("ddp", 4, ["--ckpt"]),
@@ -54,14 +61,21 @@ def matrix(quick: bool, max_world: int) -> list[Job]:
         Job("fsdp_full", 4, ["--attn", "sdpa"]),
         Job("fsdp_full", 4, BF16),
         Job("fsdp_grad_op", 4, BF16),
+        Job("fsdp2_full", 4, BF16),
+        Job("fsdp2_full", 4, ["--ckpt"]),
         Job("single", 1, ["--ref-world", "4", *LLAMA]),
+        Job("single", 1, ["--ref-world", "4", "--accum", "2", *LLAMA]),
         Job("ddp", 4, LLAMA),
         Job("zero1", 4, LLAMA),
         Job("fsdp_grad_op", 4, LLAMA),
         Job("fsdp_full", 4, LLAMA),
         Job("fsdp_full", 4, ["--ckpt", *LLAMA]),
         Job("fsdp_full", 4, ["--attn", "sdpa", *LLAMA]),
+        Job("fsdp2_full", 4, LLAMA),
     ]
+    jobs += [Job("single", 1, ["--ref-world", "4", *MEDIUM]),
+             Job("ddp", 4, MEDIUM), Job("fsdp_grad_op", 4, MEDIUM), Job("fsdp_full", 4, MEDIUM),
+             Job("fsdp2_full", 4, MEDIUM)]
     if max_world >= 8:
         jobs += [Job("zero1", 8), Job("fsdp_full", 8)]
     return [j for j in jobs if j.nproc <= max_world]

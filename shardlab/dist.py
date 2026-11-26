@@ -34,6 +34,8 @@ def init_from_env(backend: str) -> tuple[int, int, torch.device]:
         if "MASTER_ADDR" not in os.environ:  # plain `python script.py`: single process
             os.environ["MASTER_ADDR"] = "127.0.0.1"
             os.environ.setdefault("MASTER_PORT", "29599")
-        kw = {"device_id": device} if backend == "nccl" else {}
-        dist.init_process_group(backend, rank=rank, world_size=world, **kw)
+        if backend == "nccl":  # eager NCCL communicator bound to this rank's GPU
+            dist.init_process_group(backend, rank=rank, world_size=world, device_id=device)
+        else:
+            dist.init_process_group(backend, rank=rank, world_size=world)
     return rank, world, device

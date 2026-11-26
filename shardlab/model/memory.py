@@ -114,6 +114,10 @@ def memory_breakdown(
     sb = precision.shard_bytes
 
     detail: dict[str, float] = {}
+    params: float
+    grads: float
+    master: float
+    opt: float
     unsharded_params = 0.0
     unsharded_grads = 0.0
     if z == 0:  # DDP: everything replicated (gradient_as_bucket_view=True assumed)

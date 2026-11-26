@@ -73,6 +73,10 @@ def _rotate_half(x: Tensor) -> Tensor:
 
 
 class Attention(nn.Module):
+    causal: Tensor
+    cos: Tensor
+    sin: Tensor
+
     def __init__(self, cfg: TransformerConfig, impl: AttentionImpl, dropout: float) -> None:
         super().__init__()
         self.cfg = cfg

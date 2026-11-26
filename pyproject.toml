@@ -1,5 +1,5 @@
 [build-system]
-requires = ["setuptools>=68"]
+requires = ["setuptools>=77"]
 build-backend = "setuptools.build_meta"
 
 [project]
@@ -11,7 +11,7 @@ license = "Apache-2.0"
 license-files = ["LICENSE"]
 authors = [{ name = "Darian Garcia" }]
 requires-python = ">=3.10"
-dependencies = ["torch>=2.4", "tabulate>=0.9"]
+dependencies = ["torch>=2.6", "tabulate>=0.9"]
 keywords = ["fsdp", "zero", "deepspeed", "distributed-training", "memory", "pytorch"]
 classifiers = [
     "Programming Language :: Python :: 3",
@@ -20,7 +20,7 @@ classifiers = [
 
 [project.optional-dependencies]
 plot = ["matplotlib>=3.7"]
-dev = ["pytest>=7", "ruff>=0.5", "matplotlib>=3.7"]
+dev = ["pytest>=7", "ruff>=0.5", "mypy>=1.10", "types-tabulate", "matplotlib>=3.7"]
 
 [project.scripts]
 shardlab = "shardlab.cli:main"
@@ -36,6 +36,11 @@ filterwarnings = [
     "ignore::FutureWarning",
     "ignore::UserWarning",
 ]
+
+[tool.mypy]
+files = ["shardlab"]
+ignore_missing_imports = true
+warn_unused_ignores = false
 
 [tool.ruff]
 line-length = 100

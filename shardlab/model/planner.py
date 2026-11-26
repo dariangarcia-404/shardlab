@@ -32,12 +32,13 @@ class Candidate:
     memory: MemoryBreakdown
     time: StepTime
     fits: bool
+    #: Tokens one GPU contributes per optimizer step (TP ranks share a micro-batch).
+    tokens_per_gpu_step: float
 
     @property
     def tokens_per_s_per_gpu(self) -> float:
-        return 0.0 if self.time.lower_s == 0 else self._tokens / self.time.lower_s
-
-    _tokens: float = 0.0
+        """Throughput at the optimistic (overlapped) end of the step-time range."""
+        return 0.0 if self.time.lower_s == 0 else self.tokens_per_gpu_step / self.time.lower_s
 
     def simplicity(self) -> tuple[int, int, int]:
         st = self.strategy
@@ -72,9 +73,8 @@ def evaluate(cfg: TransformerConfig, w: Workload, prec: PrecisionPolicy, opt: Op
              st: Strategy, topo: Topology, gpu: GPUSpec, asm: Assumptions) -> Candidate:
     mem = memory_breakdown(cfg, w, prec, opt, st, topo, asm)
     tm = step_time(cfg, w, prec, st, topo, gpu, asm)
-    c = Candidate(st, mem, tm, fits(mem, gpu))
-    c._tokens = w.micro_batch * w.seq_len * w.grad_accum / st.tp
-    return c
+    return Candidate(st, mem, tm, fits(mem, gpu),
+                     tokens_per_gpu_step=w.micro_batch * w.seq_len * w.grad_accum / st.tp)
 
 
 @dataclass

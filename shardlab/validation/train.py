@@ -33,7 +33,7 @@ from shardlab.validation import measure
 from shardlab.zero.zero1 import Zero1Optimizer
 
 STRATEGIES = ["single", "ddp", "zero1", "fsdp_no_shard", "fsdp_grad_op", "fsdp_full",
-              "fsdp_hybrid"]
+              "fsdp_hybrid", "fsdp2_grad_op", "fsdp2_full", "fsdp2_hybrid"]
 
 
 class MarkovTokens:
@@ -75,6 +75,9 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     p.add_argument("--micro-batch", type=int, default=4, help="per rank")
     p.add_argument("--ref-world", type=int, default=None,
                    help="for --strategy single: emulate this many ranks' global batch")
+    p.add_argument("--accum", type=int, default=1,
+                   help="for --strategy single: split the batch into this many gradient-"
+                        "accumulation micro-steps (same math, different fp32 summation order)")
     p.add_argument("--shard-size", type=int, default=2,
                    help="fsdp_hybrid: ranks per shard group (a 'node')")
     p.add_argument("--steps", type=int, default=50)
@@ -108,12 +111,19 @@ def run_name(a: argparse.Namespace, world: int) -> str:
     if a.name:
         return str(a.name)
     parts = [a.arch, a.strategy, f"w{a.ref_world or world}"]
+    defaults = parse_args(["--strategy", a.strategy])
+    short = {"layers": "L", "hidden": "h", "heads": "a", "kv_heads": "kv", "ffn": "f",
+             "vocab": "V", "seq_len": "s", "micro_batch": "b"}
+    parts += [f"{c}{getattr(a, k)}" for k, c in short.items()
+              if getattr(a, k) != getattr(defaults, k)]
     if a.ckpt:
         parts.append("ckpt")
     if a.attn != "eager":
         parts.append(a.attn)
     if a.precision != "fp32":
         parts.append(a.precision)
+    if a.accum > 1:
+        parts.append(f"acc{a.accum}")
     if a.backend != "gloo":
         parts.append(a.backend)
     return "-".join(parts)
@@ -136,6 +146,9 @@ def wrap(model: nn.Module, a: argparse.Namespace, device: torch.device, world: i
     if s == "zero1":
         return model, Zero1Optimizer(model.parameters(), torch.optim.AdamW,
                                      max_grad_norm=a.clip or None, **opt_kw)
+    if s.startswith("fsdp2"):
+        return _wrap_fsdp2(model, a, device, world), torch.optim.AdamW(model.parameters(),
+                                                                         **opt_kw)
 
     from torch.distributed.fsdp import FullyShardedDataParallel as FSDP
     from torch.distributed.fsdp import MixedPrecision, ShardingStrategy
@@ -164,6 +177,35 @@ def wrap(model: nn.Module, a: argparse.Namespace, device: torch.device, world: i
     return fsdp, torch.optim.AdamW(fsdp.parameters(), **opt_kw)
 
 
+def _wrap_fsdp2(model: nn.Module, a: argparse.Namespace, device: torch.device, world: int
+                ) -> nn.Module:
+    """FSDP2 (``fully_shard``): per-parameter DTensor sharding, one group per block."""
+    from torch.distributed.device_mesh import init_device_mesh
+    from torch.distributed.fsdp import MixedPrecisionPolicy, fully_shard
+
+    if a.strategy == "fsdp2_hybrid":  # HSDP: replicate across "nodes", shard within
+        if world % a.shard_size:
+            raise SystemExit(f"--shard-size {a.shard_size} must divide world size {world}")
+        mesh = init_device_mesh(device.type, (world // a.shard_size, a.shard_size),
+                                mesh_dim_names=("replicate", "shard"))
+    else:  # explicit mesh: the default one picks MPS on macOS
+        mesh = init_device_mesh(device.type, (world,))
+    kw: dict[str, Any] = {"mesh": mesh}
+    if a.precision == "bf16":
+        kw["mp_policy"] = MixedPrecisionPolicy(param_dtype=torch.bfloat16,
+                                               reduce_dtype=torch.float32)
+        for buf in model.buffers():  # FSDP2 does not cast buffers (e.g. RoPE tables)
+            if buf.is_floating_point():
+                buf.data = buf.data.to(torch.bfloat16)
+    grad_op = a.strategy == "fsdp2_grad_op"
+    for blk in model.blocks:  # type: ignore[union-attr]
+        fully_shard(blk, reshard_after_forward=not grad_op, **kw)
+    # Root: the default (None) keeps it unsharded after forward, like FSDP1's root;
+    # passing True explicitly would reshard it and re-gather at the start of backward.
+    fully_shard(model, reshard_after_forward=False if grad_op else None, **kw)
+    return model
+
+
 def main(argv: list[str] | None = None) -> None:
     a = parse_args(argv)
     if a.threads:
@@ -171,6 +213,8 @@ def main(argv: list[str] | None = None) -> None:
     rank, world, device = init_from_env(a.backend)
     if a.strategy == "single" and world != 1:
         raise SystemExit("--strategy single runs on one process")
+    if a.accum > 1 and (a.strategy != "single" or (a.micro_batch * (a.ref_world or 1)) % a.accum):
+        raise SystemExit("--accum is for --strategy single and must divide the batch")
     if a.precision == "bf16" and not a.strategy.startswith("fsdp"):
         raise SystemExit("--precision bf16 is implemented via FSDP MixedPrecision only")
     cfg = model_config(a)
@@ -178,9 +222,9 @@ def main(argv: list[str] | None = None) -> None:
     rows = a.micro_batch * (data_world if a.strategy == "single" else 1)
 
     torch.manual_seed(a.seed)  # identical initialisation on every rank
-    model = GPT(cfg, attn_impl=a.attn, activation_checkpointing=a.ckpt).to(device)
-    n_params = sum(p.numel() for p in model.parameters())
-    model, opt = wrap(model, a, device, world)
+    net = GPT(cfg, attn_impl=a.attn, activation_checkpointing=a.ckpt).to(device)
+    n_params = sum(p.numel() for p in net.parameters())
+    model, opt = wrap(net, a, device, world)
     model.train()
     data = MarkovTokens(cfg.vocab_size, a.seed)
     tracker = measure.SavedTensorTracker(model)
@@ -200,19 +244,27 @@ def main(argv: list[str] | None = None) -> None:
         t0 = time.perf_counter()
         opt.zero_grad()
         measuring = step == a.measure_step
-        with tracker.track() if measuring else nullcontext():
-            loss = model(x, y)
+        if a.accum > 1:  # noise-floor reference: identical math, different summation order
+            for xc, yc in zip(x.chunk(a.accum), y.chunk(a.accum), strict=True):
+                (model(xc, yc) / a.accum).backward()
+            with torch.no_grad():
+                loss = model(x, y)
+        else:
+            with tracker.track() if measuring else nullcontext():
+                loss = model(x, y)
         if measuring:
             meas["activations"] = tracker.total_bytes
             meas["activations_by_dtype"] = dict(tracker.by_dtype)
             meas["unsharded_params_after_forward"] = measure.fsdp_unsharded_param_bytes(model)
-        loss.backward()
+        if a.accum == 1:
+            loss.backward()
         if a.strategy == "zero1":
             opt.step()
         else:
             if a.clip:
-                if isinstance(model, nn.Module) and hasattr(model, "clip_grad_norm_"):
-                    model.clip_grad_norm_(a.clip)  # FSDP: norm over all shards
+                fsdp_clip = getattr(model, "clip_grad_norm_", None)
+                if callable(fsdp_clip):
+                    fsdp_clip(a.clip)  # FSDP1: norm over all shards
                 else:
                     torch.nn.utils.clip_grad_norm_(model.parameters(), a.clip)
             opt.step()

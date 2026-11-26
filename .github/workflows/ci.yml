@@ -23,13 +23,15 @@ jobs:
           python -m pip install --upgrade pip
           pip install torch --index-url https://download.pytorch.org/whl/cpu
           pip install -e ".[dev]"
-      - name: Lint
-        run: ruff check .
+      - name: Lint and type-check
+        run: |
+          ruff check .
+          mypy
       - name: Unit + multi-process tests (gloo, CPU)
         run: pytest
       - name: Validation smoke run (2 ranks, torchrun)
         run: |
           python -m shardlab.validation.suite --quick --max-world 2 --steps 10 --out /tmp/raw
-          python -m shardlab.validation.report --raw /tmp/raw --out /tmp/report
+          python -m shardlab.validation.report --raw /tmp/raw --out /tmp/report --tolerance 1e-3
       - name: Planner smoke run
         run: shardlab plan --model llama-7b --gpus 8 --gpu h100-80g

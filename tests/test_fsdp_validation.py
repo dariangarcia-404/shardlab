@@ -38,6 +38,8 @@ def single(tmp_path_factory: pytest.TempPathFactory) -> dict:  # type: ignore[ty
     ("fsdp_full", ()),
     ("fsdp_full", ("--ckpt",)),
     ("fsdp_full", ("--arch", "llama", "--attn", "sdpa")),
+    ("fsdp2_grad_op", ()),
+    ("fsdp2_full", ()),
 ])
 def test_measured_bytes_match_model(tmp_path: Path, single: dict, strategy: str,  # type: ignore[type-arg]
                                     extra: tuple[str, ...]) -> None:
@@ -49,3 +51,8 @@ def test_measured_bytes_match_model(tmp_path: Path, single: dict, strategy: str,
     if "--arch" not in extra:
         diffs = [abs(a - b) for a, b in zip(rec["losses"], single["losses"], strict=True)]
         assert max(diffs) < 1e-5, diffs
+
+
+def test_fsdp2_hybrid_on_4_ranks(tmp_path: Path) -> None:
+    rec = _run(tmp_path, "fsdp2_hybrid", 4)
+    assert report.compare(rec)["worst_abs_error"] < 2e-3

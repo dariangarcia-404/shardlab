@@ -98,7 +98,7 @@ class Strategy:
         return ZERO_STAGE[self.kind]
 
     def label(self) -> str:
-        s = self.kind
+        s: str = self.kind
         if self.tp > 1:
             s += f"+tp{self.tp}" + ("sp" if self.sequence_parallel else "")
         if self.activation_checkpointing:
