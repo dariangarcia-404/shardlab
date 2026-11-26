@@ -70,7 +70,7 @@ def comm_volume(cfg: TransformerConfig, w: Workload, prec: PrecisionPolicy, st: 
     dp = dp_degree(topo, st)
     n = shard_group_size(topo, st)
     G = w.grad_accum
-    pbytes, gbytes = psi * prec.param_bytes, psi * prec.grad_bytes
+    pbytes, gbytes = psi * prec.param_bytes, psi * prec.grad_reduce_bytes
     cv = CommVolume()
     add = cv.collectives.append
 

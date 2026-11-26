@@ -150,3 +150,12 @@ def test_cli_explain_and_lists(capsys: pytest.CaptureFixture[str]) -> None:
     assert "TOTAL" in capsys.readouterr().out
     assert cli(["models"]) == 0 and cli(["gpus"]) == 0
     assert cli(["plan", "--model", "llama-70b", "--gpus", "1", "--gpu", "l4-24g"]) == 1
+
+
+def test_fp32_gradient_reduction_doubles_bf16_dp_traffic() -> None:
+    from dataclasses import replace
+
+    fp32_reduce = replace(BF16, reduce_bytes=4)
+    cv = comm_volume(CFG, W, fp32_reduce, Strategy(kind="zero3"), Topology(8, 8))
+    rs = cv.by_op()["reduce-scatter"]
+    assert rs == pytest.approx(2 * vol("zero3").by_op()["reduce-scatter"])

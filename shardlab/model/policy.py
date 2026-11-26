@@ -23,6 +23,13 @@ class PrecisionPolicy:
     grad_bytes: int  # gradients as produced by backward / reduced across DP
     master_bytes: int  # fp32 master weights (0 = none)
     activation_bytes: int
+    #: dtype of data-parallel gradient reductions (0 = the gradient dtype). FSDP's
+    #: ``reduce_dtype=torch.float32`` with bf16 compute doubles this traffic.
+    reduce_bytes: int = 0
+
+    @property
+    def grad_reduce_bytes(self) -> int:
+        return self.reduce_bytes or self.grad_bytes
 
     @property
     def shard_bytes(self) -> int:
